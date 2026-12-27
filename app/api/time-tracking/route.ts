@@ -1,15 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isManagerOrAbove } from '@/lib/server-auth';
 
 export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get('projectId');
-    const userId = searchParams.get('userId');
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
 
     try {
-        const supabase = getSupabaseForRequest(req);
+        const auth = await authenticateRequest(req);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+        const requestedUserId = searchParams.get('userId');
+        // Acting user is always derived from the verified token; a userId query
+        // param is only honored for managers explicitly querying another user.
+        const userId = requestedUserId && isManagerOrAbove(auth) && requestedUserId !== auth.userId
+            ? requestedUserId
+            : auth.userId;
+
+        const supabase = auth.supabase;
 
         // 1. Fetch all relevant time entries (Source of truth)
         let query = supabase
@@ -182,6 +191,6 @@ export async function GET(req: NextRequest) {
 
     } catch (error: any) {
         console.error('Time tracking API error:', error);
-        return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
 }

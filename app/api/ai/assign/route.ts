@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { User, Task } from '@/types';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 import { analyzeAndAssignTask, type CandidateInput } from '@/lib/ml-transformers';
 
 interface AssignRequest {
@@ -13,10 +13,13 @@ interface AssignRequest {
 // API Route Handler
 export async function POST(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body: AssignRequest = await request.json();
         const { title, description } = body;
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { data: usersData } = await supabase.from('users').select('id, name, role, skills, skill_experience, wellness_score');
         const { data: tasksData } = await supabase.from('tasks').select('*');
 

@@ -1,5 +1,5 @@
 import { Project, Task, User, ActivityLog, Message, Comment, Form, FormResponse, Document, Notification, Deployment, TimeEntry } from '@/types';
-import { assignTaskWithEngine } from './ml-engine';
+import { analyzeWellness, assignTaskWithEngine } from './ml-engine';
 
 export function isDemoMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -625,6 +625,11 @@ export class DemoDatabase {
     setStorage('taskflow_demo_messages', msgs);
   }
 
+  async getMessageById(id: string): Promise<Message | null> {
+    const msgs = getStorage<Message[]>('taskflow_demo_messages', DEFAULT_MESSAGES);
+    return msgs.find(m => m.id === id) || null;
+  }
+
   async updateMessageContent(messageId: string, content: string): Promise<Message | null> {
     const msgs = getStorage<Message[]>('taskflow_demo_messages', DEFAULT_MESSAGES);
     const idx = msgs.findIndex(m => m.id === messageId);
@@ -665,7 +670,41 @@ export class DemoDatabase {
   // Docs
   async getDocuments(projectId: string): Promise<Document[]> {
     const docs = getStorage<Document[]>('taskflow_demo_docs', DEFAULT_DOCS);
-    return docs.filter(d => d.projectId === projectId);
+    return docs
+      .filter(d => d.projectId === projectId)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }
+
+  async createDocument(doc: Document): Promise<Document | null> {
+    const docs = getStorage<Document[]>('taskflow_demo_docs', DEFAULT_DOCS);
+    const newDoc: Document = {
+      ...doc,
+      createdAt: doc.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    docs.unshift(newDoc);
+    setStorage('taskflow_demo_docs', docs);
+    return newDoc;
+  }
+
+  async updateDocument(docId: string, updates: { title?: string; content?: string }): Promise<boolean> {
+    const docs = getStorage<Document[]>('taskflow_demo_docs', DEFAULT_DOCS);
+    const idx = docs.findIndex(d => d.id === docId);
+    if (idx === -1) return false;
+    if (updates.title !== undefined) docs[idx].title = updates.title;
+    if (updates.content !== undefined) docs[idx].content = updates.content;
+    docs[idx].updatedAt = new Date().toISOString();
+    setStorage('taskflow_demo_docs', docs);
+    return true;
+  }
+
+  async deleteDocument(docId: string): Promise<boolean> {
+    let docs = getStorage<Document[]>('taskflow_demo_docs', DEFAULT_DOCS);
+    const before = docs.length;
+    docs = docs.filter(d => d.id !== docId);
+    if (docs.length === before) return false;
+    setStorage('taskflow_demo_docs', docs);
+    return true;
   }
 
   // Time Entries
@@ -675,6 +714,9 @@ export class DemoDatabase {
   }
 
   async startTimeEntry(taskId: string, userId: string, projectId?: string): Promise<TimeEntry | null> {
+    // Parity with real DB: auto-stop any other active timers for this user
+    await this.stopActiveTimersForUser(userId, undefined, 'Auto-stopped when starting a new timer');
+
     const entries = getStorage<TimeEntry[]>('taskflow_demo_time_entries', DEFAULT_TIME_ENTRIES);
     const newEntry: TimeEntry = {
       id: `time-${Date.now()}`,
@@ -683,6 +725,44 @@ export class DemoDatabase {
       projectId,
       startTime: new Date().toISOString(),
       createdAt: new Date().toISOString()
+    };
+    entries.push(newEntry);
+    setStorage('taskflow_demo_time_entries', entries);
+    return newEntry;
+  }
+
+  async stopActiveTimersForUser(userId: string, taskId?: string, note?: string): Promise<TimeEntry[]> {
+    const entries = getStorage<TimeEntry[]>('taskflow_demo_time_entries', DEFAULT_TIME_ENTRIES);
+    const now = Date.now();
+    const stopped: TimeEntry[] = [];
+    for (const entry of entries) {
+      if (entry.userId !== userId || entry.endTime) continue;
+      if (taskId && entry.taskId !== taskId) continue;
+      entry.endTime = new Date(now).toISOString();
+      entry.durationMinutes = Math.max(1, Math.round((now - new Date(entry.startTime).getTime()) / 60000));
+      if (note) entry.note = note;
+      stopped.push(entry);
+    }
+    if (stopped.length > 0) {
+      setStorage('taskflow_demo_time_entries', entries);
+    }
+    return stopped;
+  }
+
+  async addManualTimeEntry(taskId: string, userId: string, minutes: number, projectId?: string, note?: string): Promise<TimeEntry | null> {
+    const endTime = new Date();
+    const startTime = new Date(endTime.getTime() - Math.max(1, Math.round(minutes)) * 60000);
+    const entries = getStorage<TimeEntry[]>('taskflow_demo_time_entries', DEFAULT_TIME_ENTRIES);
+    const newEntry: TimeEntry = {
+      id: `time-${Date.now()}`,
+      taskId,
+      userId,
+      projectId,
+      startTime: startTime.toISOString(),
+      endTime: endTime.toISOString(),
+      durationMinutes: Math.max(1, Math.round(minutes)),
+      note: note || 'Manual log',
+      createdAt: endTime.toISOString()
     };
     entries.push(newEntry);
     setStorage('taskflow_demo_time_entries', entries);
@@ -714,16 +794,54 @@ export class DemoDatabase {
   }
 
   async getNotifications(userId: string): Promise<Notification[]> {
-    return getStorage<Notification[]>('taskflow_demo_notifications', DEFAULT_NOTIFICATIONS);
+    const notifs = getStorage<Notification[]>('taskflow_demo_notifications', DEFAULT_NOTIFICATIONS);
+    return notifs
+      .filter(n => n.userId === userId)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }
 
-  async markNotificationAsRead(id: string): Promise<void> {
+  async markNotificationRead(id: string): Promise<boolean> {
     const notifs = getStorage<Notification[]>('taskflow_demo_notifications', DEFAULT_NOTIFICATIONS);
     const idx = notifs.findIndex(n => n.id === id);
-    if (idx !== -1) {
-      notifs[idx].isRead = true;
-      setStorage('taskflow_demo_notifications', notifs);
+    if (idx === -1) return false;
+    notifs[idx].isRead = true;
+    setStorage('taskflow_demo_notifications', notifs);
+    return true;
+  }
+
+  // Backwards-compatible alias for the older demo method name
+  async markNotificationAsRead(id: string): Promise<void> {
+    await this.markNotificationRead(id);
+  }
+
+  async markAllNotificationsRead(userId: string): Promise<boolean> {
+    const notifs = getStorage<Notification[]>('taskflow_demo_notifications', DEFAULT_NOTIFICATIONS);
+    let changed = false;
+    for (const n of notifs) {
+      if (n.userId === userId && !n.isRead) {
+        n.isRead = true;
+        changed = true;
+      }
     }
+    if (changed) setStorage('taskflow_demo_notifications', notifs);
+    return true;
+  }
+
+  async getUnreadNotificationCount(userId: string): Promise<number> {
+    const notifs = getStorage<Notification[]>('taskflow_demo_notifications', DEFAULT_NOTIFICATIONS);
+    return notifs.filter(n => n.userId === userId && !n.isRead).length;
+  }
+
+  async addNotification(notification: Omit<Notification, 'id' | 'createdAt' | 'isRead'>): Promise<void> {
+    const notifs = getStorage<Notification[]>('taskflow_demo_notifications', DEFAULT_NOTIFICATIONS);
+    const newNotif: Notification = {
+      ...notification,
+      id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    } as Notification;
+    notifs.unshift(newNotif);
+    setStorage('taskflow_demo_notifications', notifs.slice(0, 200));
   }
 
   // Deployments
@@ -734,9 +852,26 @@ export class DemoDatabase {
 
   async addDeployment(deployment: Deployment): Promise<boolean> {
     const deploys = getStorage<Deployment[]>('taskflow_demo_deployments', DEFAULT_DEPLOYMENTS);
-    deploys.push(deployment);
+    deploys.unshift(deployment);
     setStorage('taskflow_demo_deployments', deploys);
     return true;
+  }
+
+  // Parity with Database.createDeployment(deployment, taskIds)
+  async createDeployment(deployment: Deployment, _taskIds: string[] = []): Promise<boolean> {
+    const ok = await this.addDeployment(deployment);
+    if (ok) {
+      await this.createLog({
+        id: `log-${Date.now()}`,
+        entityType: 'Project',
+        entityId: deployment.projectId,
+        action: 'Updated',
+        details: `Deployment ${deployment.version} created for environment ${deployment.environment}.`,
+        userId: deployment.createdBy,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    return ok;
   }
 
   // Shortcuts
@@ -772,6 +907,31 @@ export class DemoDatabase {
     list.push(item);
     setStorage('taskflow_demo_repo_links', list);
     return item;
+  }
+
+  async deleteRepoLink(id: string): Promise<boolean> {
+    let list = getStorage<any[]>('taskflow_demo_repo_links', DEFAULT_REPO_LINKS);
+    const before = list.length;
+    list = list.filter(l => l.id !== id);
+    if (list.length === before) return false;
+    setStorage('taskflow_demo_repo_links', list);
+    return true;
+  }
+
+  // Meeting URL (stored on the demo project row, mirroring projects.meeting_url)
+  async getMeetingUrl(projectId: string): Promise<string | null> {
+    const projects = await this.getProjects();
+    const project = projects.find(p => p.id === projectId) as any;
+    return project?.meeting_url || null;
+  }
+
+  async setMeetingUrl(projectId: string, meetingUrl: string | null): Promise<boolean> {
+    const projects = getStorage<Project[]>('taskflow_demo_projects', DEFAULT_PROJECTS);
+    const idx = projects.findIndex(p => p.id === projectId);
+    if (idx === -1) return false;
+    (projects[idx] as any).meeting_url = meetingUrl;
+    setStorage('taskflow_demo_projects', projects);
+    return true;
   }
 
   // Forms
@@ -812,6 +972,53 @@ export class DemoDatabase {
       answers: typeof r.answers === 'string' ? JSON.parse(r.answers) : r.answers,
       submittedAt: r.submitted_at
     }));
+  }
+
+  async addFormResponse(response: FormResponse): Promise<void> {
+    const list = getStorage<any[]>('taskflow_demo_form_responses', DEFAULT_FORM_RESPONSES);
+    list.push({
+      id: response.id,
+      form_id: response.formId,
+      respondent_id: response.respondentId,
+      answers: typeof response.answers === 'string' ? response.answers : JSON.stringify(response.answers),
+      submitted_at: response.submittedAt || new Date().toISOString(),
+    });
+    setStorage('taskflow_demo_form_responses', list);
+  }
+
+  async updateFormResponse(id: string, answers: any): Promise<FormResponse | null> {
+    const list = getStorage<any[]>('taskflow_demo_form_responses', DEFAULT_FORM_RESPONSES);
+    const idx = list.findIndex(r => r.id === id);
+    if (idx === -1) return null;
+    list[idx].answers = typeof answers === 'string' ? answers : JSON.stringify(answers);
+    list[idx].submitted_at = new Date().toISOString();
+    setStorage('taskflow_demo_form_responses', list);
+    return {
+      id: list[idx].id,
+      formId: list[idx].form_id,
+      respondentId: list[idx].respondent_id,
+      answers: typeof list[idx].answers === 'string' ? JSON.parse(list[idx].answers) : list[idx].answers,
+      submittedAt: list[idx].submitted_at,
+    };
+  }
+
+  async upsertFormResponse(response: FormResponse): Promise<FormResponse | null> {
+    const list = getStorage<any[]>('taskflow_demo_form_responses', DEFAULT_FORM_RESPONSES);
+    const existing = list.find(
+      r => r.form_id === response.formId && r.respondent_id === response.respondentId
+    );
+    if (existing) {
+      return this.updateFormResponse(existing.id, response.answers);
+    }
+    await this.addFormResponse(response);
+    return response;
+  }
+
+  async getProjectFormsActivity(projectId: string): Promise<number> {
+    const forms = await this.getForms(projectId);
+    const formIds = new Set(forms.map(f => f.id));
+    const list = getStorage<any[]>('taskflow_demo_form_responses', DEFAULT_FORM_RESPONSES);
+    return list.filter(r => formIds.has(r.form_id)).length;
   }
 
   async getProjectMembers(projectId: string): Promise<string[]> {
@@ -916,6 +1123,21 @@ export class DemoDatabase {
 
   async removeProjectMember(projectId: string, userId: string): Promise<boolean> {
     return true;
+  }
+
+  async unassignUserTasks(projectId: string, userId: string): Promise<number> {
+    const tasks = getStorage<Task[]>('taskflow_demo_tasks', DEFAULT_TASKS);
+    let count = 0;
+    for (const task of tasks) {
+      if (task.projectId === projectId && task.assigneeId === userId) {
+        task.assigneeId = undefined as any;
+        count++;
+      }
+    }
+    if (count > 0) {
+      setStorage('taskflow_demo_tasks', tasks);
+    }
+    return count;
   }
 
   async getTaskDeployments(taskId: string): Promise<Deployment[]> {
@@ -1113,24 +1335,65 @@ function getDemoRecommendations(projectId: string) {
 }
 
 function getDemoTaskOfTheDay(userId: string) {
+  const tasks = getStorage<Task[]>('taskflow_demo_tasks', DEFAULT_TASKS);
+  const users = getStorage<User[]>('taskflow_demo_users', DEFAULT_USERS);
+  const now = Date.now();
+
+  const priorityWeight: Record<string, number> = { 'Critical': 40, 'High': 30, 'Medium': 15, 'Low': 5 };
+  const statusWeight: Record<string, number> = { 'In Progress': 25, 'Review': 20, 'To Do': 10, 'Done': -100 };
+
+  // Prefer the requesting user's open tasks; fall back to all open tasks
+  const candidates = tasks.filter(t => t.status !== 'Done');
+  const mine = candidates.filter(t => t.assigneeId === userId);
+  const pool = mine.length > 0 ? mine : candidates;
+
+  if (pool.length === 0) {
+    return {
+      taskOfTheDay: null,
+      reason: 'No open tasks — everything is done!',
+      score: 0,
+      totalOpenTasks: 0,
+    };
+  }
+
+  const scored = pool.map(task => {
+    let score = (priorityWeight[task.priority] || 0) + (statusWeight[task.status] || 0);
+    const reasons: string[] = [];
+
+    if (task.dueDate) {
+      const daysUntilDue = Math.ceil((new Date(task.dueDate).getTime() - now) / (24 * 60 * 60 * 1000));
+      if (daysUntilDue < 0) {
+        score += 35;
+        reasons.push(`overdue by ${Math.abs(daysUntilDue)} day(s)`);
+      } else if (daysUntilDue <= 2) {
+        score += 25;
+        reasons.push(`due in ${daysUntilDue} day(s)`);
+      } else if (daysUntilDue <= 7) {
+        score += 10;
+        reasons.push(`due in ${daysUntilDue} days`);
+      }
+    }
+    if (priorityWeight[task.priority]) {
+      reasons.push(`${task.priority.toLowerCase()} priority`);
+    }
+    if (mine.length > 0 && task.assigneeId === userId) {
+      score += 5;
+      reasons.push('assigned to you');
+    }
+    if (reasons.length === 0) reasons.push('next best candidate');
+
+    return { task, score, reason: `Recommended because: ${reasons.join(', ')}.` };
+  }).sort((a, b) => b.score - a.score);
+
+  const best = scored[0];
+  const assignee = users.find(u => u.id === best.task.assigneeId);
+
   return {
-    taskOfTheDay: {
-      id: 'task-2',
-      projectId: 'project-2',
-      title: 'Design new landing page layouts',
-      description: 'Create high-fidelity mockups for landing screens focusing on onboarding flows.',
-      status: 'In Progress',
-      priority: 'High',
-      assigneeId: 'user-3',
-      startDate: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      dueDate: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-      createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
-      updatedAt: new Date().toISOString(),
-      tags: ['UI/UX Design', 'Figma']
-    },
-    reason: 'Recommended because: due in 4 days, high priority, and already in progress.',
-    score: 85,
-    totalOpenTasks: 3
+    taskOfTheDay: best.task,
+    reason: best.reason,
+    score: Math.min(99, Math.max(1, Math.round(best.score))),
+    totalOpenTasks: candidates.length,
+    assigneeName: assignee?.name || null,
   };
 }
 
@@ -1254,69 +1517,351 @@ export async function handleDemoApiRequest(url: string, init?: RequestInit): Pro
   const urlObj = new URL(url, 'http://localhost:3000');
   const path = urlObj.pathname;
   const db = getDemoDb();
+  const method = (init?.method || 'GET').toUpperCase();
+  const readBody = (): any => {
+    try {
+      return JSON.parse((init?.body as string) || '{}');
+    } catch {
+      return {};
+    }
+  };
 
-  if (path.startsWith('/api/ai/assign')) {
-    const method = (init?.method || 'GET').toUpperCase();
+  // ─── AI assignment ───
+  if (path === '/api/ai/assign') {
     if (method === 'POST') {
-      const body = JSON.parse((init?.body as string) || '{}');
+      const body = readBody();
       return getDemoAiAssign(body.title || '', body.description || '');
     }
     return null;
   }
 
-  if (path.startsWith('/api/users')) {
-    const method = (init?.method || 'GET').toUpperCase();
+  // ─── User settings ───
+  const settingsMatch = path.match(/^\/api\/users\/([^/]+)\/settings$/);
+  if (settingsMatch) {
+    if (method !== 'PATCH') return null;
+    const body = readBody();
+    const mapped: any = {};
+    if (body.phone !== undefined) mapped.phone = body.phone;
+    if (body.officeAddress !== undefined) mapped.officeAddress = body.officeAddress;
+    if (body.quietHoursStart !== undefined) mapped.quietHoursStart = body.quietHoursStart;
+    if (body.quietHoursEnd !== undefined) mapped.quietHoursEnd = body.quietHoursEnd;
+    if (body.quiet_hours_start !== undefined) mapped.quietHoursStart = body.quiet_hours_start;
+    if (body.quiet_hours_end !== undefined) mapped.quietHoursEnd = body.quiet_hours_end;
+    if (body.quietHoursWeekends !== undefined) mapped.quietHoursWeekends = body.quietHoursWeekends;
+    if (body.twoFactorEnabled !== undefined) mapped.twoFactorEnabled = body.twoFactorEnabled;
+    if (body.maxWorkload !== undefined) mapped.maxWorkload = body.maxWorkload;
+    if (body.max_workload !== undefined) mapped.maxWorkload = body.max_workload;
+    if (body.burnoutSensitivity !== undefined) mapped.burnoutSensitivity = body.burnoutSensitivity;
+    if (body.autoAssign !== undefined) mapped.autoAssign = body.autoAssign;
+    if (body.skillMatchPriority !== undefined) mapped.skillMatchPriority = body.skillMatchPriority;
+    if (body.aiDeadlines !== undefined) mapped.aiDeadlines = body.aiDeadlines;
+    if (body.dob !== undefined) mapped.dob = body.dob;
+    if (body.companySize !== undefined) mapped.companySize = body.companySize;
+    return db.updateUserSettings(settingsMatch[1], mapped);
+  }
+
+  // ─── User role ───
+  const roleMatch = path.match(/^\/api\/users\/([^/]+)\/role$/);
+  if (roleMatch) {
+    if (method !== 'POST' && method !== 'PATCH') return null;
+    const body = readBody();
+    const ok = await db.updateUserRole(roleMatch[1], body.role);
+    return { success: ok, newRole: body.role };
+  }
+
+  // ─── User skills ───
+  const skillsMatch = path.match(/^\/api\/users\/([^/]+)\/skills$/);
+  if (skillsMatch) {
+    if (method !== 'POST') return null;
+    const body = readBody();
+    return db.updateUserSkills(skillsMatch[1], body.skills || [], body.skillExperience || {});
+  }
+
+  // ─── User history (consumer expects { tasks, logs }) ───
+  const historyMatch = path.match(/^\/api\/users\/([^/]+)\/history$/);
+  if (historyMatch) {
+    if (method !== 'GET') return null;
+    const id = historyMatch[1];
+    const [tasks, allLogs] = await Promise.all([db.getTasks(undefined, id), db.getUserActivityLogs(id)]);
+    return { tasks, logs: allLogs.filter(log => log.userId === id) };
+  }
+
+  // ─── Users collection (exact path only) ───
+  if (path === '/api/users') {
     if (method === 'POST') {
-      const body = JSON.parse((init?.body as string) || '{}');
-      return db.addUser(body);
+      const body = readBody();
+      return db.addUser({
+        ...body,
+        skills: body.skills || Object.keys(body.skillExperience || {}),
+      });
     }
-    return db.getUsers();
+    if (method === 'GET') return db.getUsers();
+    return null;
   }
 
-  if (path.startsWith('/api/autocomplete')) {
-    const [users, tasks] = await Promise.all([db.getUsers(), db.getTasks()]);
-    return {
-      skills: Array.from(new Set((users || []).flatMap(u => u.skills || []))),
-      tags: Array.from(new Set((tasks || []).flatMap(t => t.tags || []))),
-      titles: (tasks || []).map(t => t.title),
-    };
-  }
-
-  if (path.startsWith('/api/tasks')) {
-    const method = (init?.method || 'GET').toUpperCase();
+  // ─── Tasks ───
+  if (path === '/api/tasks' || path === '/api/tasks/') {
     if (method === 'GET') {
-      const projectId = urlObj.searchParams.get('projectId');
-      return db.getTasks(projectId || '');
+      const projectId = urlObj.searchParams.get('projectId') || undefined;
+      const assigneeId = urlObj.searchParams.get('userId') || urlObj.searchParams.get('assigneeId') || undefined;
+      return db.getTasks(projectId, assigneeId);
+    }
+    if (method === 'POST') {
+      const body = readBody();
+      const nowIso = new Date().toISOString();
+      const task: Task = {
+        id: 'task-' + Date.now(),
+        projectId: body.projectId,
+        title: body.title,
+        description: body.description || '',
+        priority: body.priority || 'Medium',
+        assigneeId: body.assigneeId || undefined,
+        dueDate: body.dueDate || undefined,
+        startDate: body.startDate || undefined,
+        tags: body.tags || [],
+        isPrivate: body.isPrivate || false,
+        dependencies: body.dependencies || [],
+        status: 'To Do',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await db.addTask(task, body.userId || 'demo-admin-id');
+      return task;
+    }
+    if (method === 'PATCH') {
+      const body = readBody();
+      const { id, ...rest } = body;
+      if (!id) return null;
+      const allowed: Array<keyof Task> = ['title', 'description', 'status', 'priority', 'assigneeId', 'dueDate', 'startDate', 'tags', 'dependencies', 'isPrivate'];
+      const updates: Partial<Task> = {};
+      for (const key of allowed) {
+        if (rest[key] !== undefined) (updates as any)[key] = rest[key];
+      }
+      return db.updateTask(id, updates, rest.userId || 'demo-admin-id');
+    }
+    if (method === 'DELETE') {
+      const id = urlObj.searchParams.get('id');
+      if (!id) return null;
+      await db.deleteTask(id, 'demo-admin-id');
+      return { success: true };
     }
     return null;
   }
 
-  if (/^\/api\/projects\/[^/]+\/members$/.test(path)) {
-    const projectId = path.match(/^\/api\/projects\/([^/]+)\/members$/)?.[1] || '';
-    return db.getProjectMembers(projectId);
+  // ─── Project members ───
+  const membersMatch = path.match(/^\/api\/projects\/([^/]+)\/members$/);
+  if (membersMatch) {
+    const projectId = membersMatch[1];
+    if (method === 'GET') return db.getProjectMembers(projectId);
+    if (method === 'POST') {
+      const body = readBody();
+      if (!body.userId) return { success: false };
+      await db.addProjectMember(projectId, body.userId);
+      return { success: true };
+    }
+    if (method === 'DELETE') {
+      const userId = urlObj.searchParams.get('userId');
+      if (!userId) return { success: false };
+      await db.removeProjectMember(projectId, userId);
+      return { success: true };
+    }
+    return null;
   }
 
-  if (path.startsWith('/api/documents')) {
+  const memberDeleteMatch = path.match(/^\/api\/projects\/([^/]+)\/members\/([^/]+)$/);
+  if (memberDeleteMatch) {
+    if (method !== 'DELETE') return null;
+    await db.removeProjectMember(memberDeleteMatch[1], memberDeleteMatch[2]);
+    return { success: true };
+  }
+
+  // ─── Projects collection (exact path; consumer reads camelCase fields) ───
+  if (path === '/api/projects') {
+    if (method === 'GET') return db.getProjects();
+    return null;
+  }
+
+  // ─── Team stats (mirrors app/api/team/route.ts shape) ───
+  if (path === '/api/team') {
+    if (method !== 'GET') return null;
+    const users = await db.getUsers();
+    const tasks = await db.getTasks();
+    const now = new Date();
+    return Promise.all(users.map(async user => {
+      const activeUserTasks = tasks.filter(
+        t => t.assigneeId === user.id && (t.status === 'To Do' || t.status === 'In Progress')
+      );
+      const activeTasks = activeUserTasks.length;
+      const highPriorityCount = activeUserTasks.filter(t => t.priority === 'High').length;
+      const criticalUrgencyCount = activeUserTasks.filter(t => {
+        if (t.priority === 'Critical') return true;
+        return !!(t.dueDate && new Date(t.dueDate) < now);
+      }).length;
+
+      let wellnessScore = user.wellnessScore || 100;
+      try {
+        wellnessScore = analyzeWellness({
+          activeTasks,
+          highPriorityCount,
+          criticalUrgencyCount,
+          sensitivity: (user as any).burnoutSensitivity,
+        }).score;
+      } catch {
+        // fall back to stored wellness score
+      }
+
+      const maxLoad = user.maxWorkload || 5;
+      const utilization = Math.round((activeTasks / maxLoad) * 100);
+
+      let status = 'Healthy';
+      if (utilization > 100) status = 'Overloaded';
+      else if (utilization > 80) status = 'High';
+
+      return {
+        ...user,
+        wellnessScore,
+        stats: { activeTasks, utilization, status },
+      };
+    }));
+  }
+
+  // ─── Deployments (consumer expects camelCase Deployment objects) ───
+  if (path === '/api/deployments') {
+    if (method === 'GET') {
+      const projectId = urlObj.searchParams.get('projectId');
+      const taskId = urlObj.searchParams.get('taskId');
+      if (taskId) return db.getTaskDeployments(taskId);
+      if (!projectId) return [];
+      const deploys = await db.getDeployments(projectId);
+      return [...deploys].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    }
+    if (method === 'POST') {
+      const body = readBody();
+      if (!body.version || !body.environment || !body.status || !body.projectId) {
+        return { error: 'Missing required fields' };
+      }
+      const nowIso = new Date().toISOString();
+      const deployment: Deployment = {
+        id: 'deploy-' + Date.now(),
+        projectId: body.projectId,
+        version: body.version,
+        environment: body.environment,
+        status: body.status,
+        releaseNotes: body.releaseNotes || '',
+        createdBy: body.userId || 'demo-admin-id',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await db.createDeployment(deployment, body.taskIds || []);
+      return deployment;
+    }
+    return null;
+  }
+
+  // ─── Meeting URL ───
+  if (path === '/api/meeting') {
     const projectId = urlObj.searchParams.get('projectId');
-    return db.getDocuments(projectId || '');
+    if (method === 'GET') {
+      if (!projectId) return { meetingUrl: null };
+      return { meetingUrl: await db.getMeetingUrl(projectId) };
+    }
+    if (method === 'POST') {
+      const body = readBody();
+      if (!body.projectId) return { error: 'projectId is required' };
+      const ok = await db.setMeetingUrl(body.projectId, body.meetingUrl || null);
+      return { success: ok, meetingUrl: body.meetingUrl || null };
+    }
+    return null;
   }
 
-  if (path.startsWith('/api/time-tracking')) {
-    const projectId = urlObj.searchParams.get('projectId');
-    const userId = urlObj.searchParams.get('userId');
-    return getDemoTimeTrackingStats(projectId || '', userId || '');
+  // ─── Documents ───
+  if (path === '/api/documents' || path === '/api/documents/') {
+    if (method === 'GET') {
+      const projectId = urlObj.searchParams.get('projectId') || '';
+      return db.getDocuments(projectId);
+    }
+    if (method === 'POST') {
+      const nowIso = new Date().toISOString();
+      if (typeof FormData !== 'undefined' && init?.body instanceof FormData) {
+        const formData = init.body as FormData;
+        const file = formData.get('file');
+        const projectId = String(formData.get('projectId') || '');
+        const userId = String(formData.get('userId') || 'demo-admin-id');
+        const docType = String(formData.get('type') || 'file');
+        const fileName = file instanceof File ? file.name : 'upload';
+        const doc: Document = {
+          id: 'doc-' + Date.now(),
+          projectId,
+          title: fileName,
+          type: docType === 'page' ? 'page' : 'file',
+          content: '',
+          filePath: `${projectId}/${fileName}`,
+          fileType: file instanceof File ? file.type || 'application/octet-stream' : undefined,
+          size: file instanceof File ? file.size : undefined,
+          createdBy: userId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        return db.createDocument(doc);
+      }
+      const body = readBody();
+      const doc: Document = {
+        id: body.id || 'doc-' + Date.now(),
+        projectId: body.projectId,
+        title: body.title || 'Untitled',
+        type: body.type === 'file' ? 'file' : 'page',
+        content: body.content || '',
+        filePath: body.filePath || undefined,
+        fileType: body.fileType || undefined,
+        size: body.size || undefined,
+        createdBy: body.createdBy || body.userId || 'demo-admin-id',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return db.createDocument(doc);
+    }
+    return null;
   }
 
-  if (path.startsWith('/api/shortcuts')) {
-    const projectId = urlObj.searchParams.get('projectId');
-    return db.getShortcuts(projectId || '');
+  // ─── Messages ───
+  if (path === '/api/messages' || path === '/api/messages/') {
+    if (method === 'GET') {
+      const projectId = urlObj.searchParams.get('projectId');
+      const recipientId = urlObj.searchParams.get('recipientId');
+      const conversationType = urlObj.searchParams.get('conversationType');
+      if (conversationType === 'dm') {
+        const userId = urlObj.searchParams.get('currentUserId') || 'demo-admin-id';
+        return db.getDirectMessages(userId, recipientId || '', projectId || undefined);
+      }
+      return db.getMessages(projectId || '');
+    }
+    if (method === 'POST') {
+      const body = readBody();
+      const message: Message = {
+        id: 'msg-' + Date.now(),
+        projectId: body.projectId || undefined,
+        userId: body.userId || 'demo-admin-id',
+        content: body.content || '',
+        timestamp: new Date().toISOString(),
+        attachment: body.attachment || undefined,
+        conversationType: body.conversationType || 'project',
+        recipientId: body.recipientId || undefined,
+        threadRootId: body.threadRootId ?? null,
+        reactions: [],
+        isPinned: false,
+      };
+      await db.addMessage(message);
+      return message;
+    }
+    return null;
   }
 
-  if (path.startsWith('/api/repo-links')) {
-    const projectId = urlObj.searchParams.get('projectId');
-    return db.getRepoLinks(projectId || '');
+  // ─── Analytics ───
+  if (path.startsWith('/api/analytics/bottlenecks')) {
+    return getDemoBottlenecks();
   }
 
+  // ─── ML recommendations ───
   if (path.startsWith('/api/ml/recommendations')) {
     const mode = urlObj.searchParams.get('mode');
     if (mode === 'task-of-the-day') {
@@ -1327,37 +1872,201 @@ export async function handleDemoApiRequest(url: string, init?: RequestInit): Pro
     return getDemoRecommendations(projectId || '');
   }
 
-  if (path.startsWith('/api/messages')) {
-    const projectId = urlObj.searchParams.get('projectId');
-    const recipientId = urlObj.searchParams.get('recipientId');
-    const conversationType = urlObj.searchParams.get('conversationType');
-    if (conversationType === 'dm') {
-      const userId = 'demo-admin-id'; // assume Demo Admin
-      return db.getDirectMessages(userId, recipientId || '');
+  // ─── Form responses (before /api/forms) ───
+  if (path === '/api/forms/responses') {
+    if (method === 'POST') {
+      const body = readBody();
+      if (!body.formId) return { error: 'formId is required' };
+      const response = {
+        id: 'resp-' + Date.now(),
+        formId: body.formId,
+        respondentId: body.respondentId || 'demo-admin-id',
+        answers: body.answers || {},
+        submittedAt: new Date().toISOString(),
+      };
+      return db.upsertFormResponse(response);
     }
-    return db.getMessages(projectId || '');
-  }
-
-  if (path.startsWith('/api/analytics/bottlenecks')) {
-    return getDemoBottlenecks();
-  }
-
-  if (path.startsWith('/api/forms/responses')) {
-    const formId = urlObj.searchParams.get('formId');
-    if (formId) {
-      return db.getFormResponses(formId);
+    if (method === 'GET') {
+      const formId = urlObj.searchParams.get('formId');
+      if (formId) {
+        return db.getFormResponses(formId);
+      }
+      const projectId = urlObj.searchParams.get('projectId');
+      const respondentId = urlObj.searchParams.get('respondentId');
+      return db.getFormResponsesByRespondent(projectId || '', respondentId || '');
     }
-    const projectId = urlObj.searchParams.get('projectId');
-    const respondentId = urlObj.searchParams.get('respondentId');
-    return db.getFormResponsesByRespondent(projectId || '', respondentId || '');
+    return null;
   }
 
-  if (path.startsWith('/api/forms')) {
+  // ─── Forms ───
+  if (path === '/api/forms' || path === '/api/forms/') {
+    if (method === 'GET') {
+      const projectId = urlObj.searchParams.get('projectId') || '';
+      return db.getForms(projectId);
+    }
+    if (method === 'POST') {
+      const body = readBody();
+      const nowIso = new Date().toISOString();
+      const form: Form = {
+        id: body.id || 'form-' + Date.now(),
+        projectId: body.projectId,
+        title: body.title,
+        description: body.description || '',
+        fields: body.fields || [],
+        status: body.status || 'draft',
+        createdBy: body.createdBy || body.userId || 'demo-admin-id',
+        createdAt: body.createdAt || nowIso,
+        updatedAt: body.updatedAt || nowIso,
+      };
+      await db.addForm(form);
+      return form;
+    }
+    if (method === 'PATCH') {
+      const body = readBody();
+      if (!body.id) return null;
+      const updates: Partial<Form> = {};
+      if (body.title !== undefined) updates.title = body.title;
+      if (body.description !== undefined) updates.description = body.description;
+      if (body.fields !== undefined) updates.fields = body.fields;
+      if (body.status !== undefined) updates.status = body.status;
+      return db.updateForm(body.id, updates);
+    }
+    if (method === 'DELETE') {
+      const id = urlObj.searchParams.get('id');
+      if (!id) return null;
+      await db.deleteForm(id);
+      return { success: true };
+    }
+    return null;
+  }
+
+  // ─── Shortcuts ───
+  if (path === '/api/shortcuts') {
+    if (method === 'GET') {
+      const projectId = urlObj.searchParams.get('projectId') || '';
+      return db.getShortcuts(projectId);
+    }
+    if (method === 'POST') {
+      const body = readBody();
+      return db.addShortcut({
+        ...body,
+        project_id: body.project_id || body.projectId,
+      });
+    }
+    if (method === 'PATCH') {
+      const body = readBody();
+      if (!body.id) return null;
+      return db.updateShortcut(body.id, { name: body.name, url: body.url });
+    }
+    if (method === 'DELETE') {
+      const id = urlObj.searchParams.get('id');
+      if (!id) return null;
+      await db.deleteShortcut(id);
+      return { success: true };
+    }
+    return null;
+  }
+
+  // ─── Repo links ───
+  if (path === '/api/repo-links') {
+    if (method === 'GET') {
+      const projectId = urlObj.searchParams.get('projectId') || '';
+      return db.getRepoLinks(projectId);
+    }
+    if (method === 'POST') {
+      const body = readBody();
+      return db.addRepoLink({
+        ...body,
+        project_id: body.project_id || body.projectId,
+      });
+    }
+    if (method === 'DELETE') {
+      const id = urlObj.searchParams.get('id');
+      if (!id) return null;
+      await db.deleteRepoLink(id);
+      return { success: true };
+    }
+    return null;
+  }
+
+  // ─── Time tracking stats ───
+  if (path.startsWith('/api/time-tracking')) {
     const projectId = urlObj.searchParams.get('projectId');
-    return db.getForms(projectId || '');
+    const userId = urlObj.searchParams.get('userId');
+    return getDemoTimeTrackingStats(projectId || '', userId || '');
+  }
+
+  // ─── Autocomplete ───
+  if (path.startsWith('/api/autocomplete')) {
+    const [users, tasks] = await Promise.all([db.getUsers(), db.getTasks()]);
+    return {
+      skills: Array.from(new Set((users || []).flatMap(u => u.skills || []))),
+      tags: Array.from(new Set((tasks || []).flatMap(t => t.tags || []))),
+      titles: (tasks || []).map(t => t.title),
+    };
   }
 
   return null;
+}
+
+export function getDemoAssistantReply(prompt: string): string {
+  const tasks = getStorage<Task[]>('taskflow_demo_tasks', DEFAULT_TASKS);
+  const projects = getStorage<Project[]>('taskflow_demo_projects', DEFAULT_PROJECTS);
+  const users = getStorage<User[]>('taskflow_demo_users', DEFAULT_USERS);
+
+  const p = prompt.toLowerCase();
+  const priorityRank: Record<string, number> = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+  const openTasks = tasks.filter(t => t.status !== 'Done');
+  const today = new Date().toISOString().split('T')[0];
+
+  const taskSummary = () => {
+    if (openTasks.length === 0) return 'There are currently no open tasks. Everything is done.';
+    const overdueCount = openTasks.filter(t => t.dueDate && t.dueDate < today).length;
+    const top = [...openTasks]
+      .sort((a, b) =>
+        (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9) ||
+        (a.dueDate || '').localeCompare(b.dueDate || '')
+      )
+      .slice(0, 3)
+      .map(t => {
+        const assignee = users.find(u => u.id === t.assigneeId)?.name || 'Unassigned';
+        return `- **${t.title}** (${t.priority}, ${t.status}, due ${t.dueDate || 'n/a'}, ${assignee})`;
+      })
+      .join('\n');
+    let out = `There are **${openTasks.length} open tasks** across the workspace`;
+    if (overdueCount > 0) out += `, including **${overdueCount} overdue**`;
+    out += `:\n${top}`;
+    return out;
+  };
+
+  if (/\b(task|todo|due|priority|workload|overdue)\b/.test(p)) {
+    return taskSummary();
+  }
+
+  if (/\b(projects?)\b/.test(p)) {
+    if (projects.length === 0) return 'No projects found in the demo workspace.';
+    const lines = projects.map(proj => {
+      const count = openTasks.filter(t => t.projectId === proj.id).length;
+      return `- **${proj.name}** (${proj.key}): ${count} open task${count === 1 ? '' : 's'}`;
+    });
+    return `You have **${projects.length} project${projects.length === 1 ? '' : 's'}** in the demo workspace:\n${lines.join('\n')}`;
+  }
+
+  if (/\b(team|member|members|burnout|wellness)\b/.test(p)) {
+    const lines = users.map(u => {
+      const flag = u.wellnessScore < 70 ? ' - **needs attention**' : '';
+      return `- ${u.name}: wellness score **${u.wellnessScore ?? 'n/a'}**${flag}`;
+    });
+    return `Here is the current team wellness overview:\n${lines.join('\n')}`;
+  }
+
+  return (
+    `In your demo workspace I can see **${projects.length} projects** and **${openTasks.length} open tasks**.\n\n` +
+    `I can help you with things like:\n` +
+    `- "What tasks are due this week?"\n` +
+    `- "Show me an overview of my projects."\n` +
+    `- "How is the team doing on wellness and burnout?"`
+  );
 }
 
 let demoDbInstance: DemoDatabase | null = null;

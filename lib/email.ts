@@ -58,7 +58,7 @@ export async function sendProjectMemberAdded(to: string, projectName: string, ad
 
 ${addedBy ? `${addedBy} ` : ''}added you to the project **${projectName}**.
 
-${projectLink ? `Open the project: ${projectLink}` : ''}
+${projectLink ? `[Open ${projectName}](${projectLink})` : ''}
 
 ---
 &copy; ${new Date().getFullYear()} TaskFlow

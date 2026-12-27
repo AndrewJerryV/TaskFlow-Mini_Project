@@ -7,6 +7,7 @@ import { Plus, FileText, Trash2, Edit3, BarChart3, ClipboardList, ChevronLeft, S
 import { CustomSelect } from './ui/CustomSelect';
 import { db } from '@/lib/db';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface FormsViewProps { projectId: string; }
 
@@ -20,6 +21,7 @@ const FIELD_TYPES: Record<FormFieldType, string> = {
 
 export default function FormsView({ projectId }: FormsViewProps) {
     const { currentUser } = useAuth();
+    const { confirmAction } = useConfirm();
     const [forms, setForms] = useState<Form[]>([]);
     const [loading, setLoading] = useState(true);
     const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -202,7 +204,11 @@ export default function FormsView({ projectId }: FormsViewProps) {
     };
 
     const deleteForm = async (id: string) => {
-        if (!confirm('Delete this form and all its responses?')) return;
+        if (!(await confirmAction({
+            title: 'Delete form',
+            message: 'Delete this form and all its responses?',
+            danger: true,
+        }))) return;
         try {
             const success = await db.deleteForm(id);
             if (success) { setForms(prev => prev.filter(f => f.id !== id)); showToast('Form deleted'); }

@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 import { analyzeWellness } from '@/lib/ml-engine';
 
 export async function GET(request: Request) {
     try {
-        const { searchParams } = new URL(request.url);
-        const userId = searchParams.get('userId');
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        const supabase = getSupabaseForRequest(request);
+        const userId = auth.userId;
+
+        const supabase = auth.supabase;
 
         const { data: usersData } = await supabase.from('users').select('*');
         let users = (usersData || []).map((u: any) => ({
@@ -25,11 +27,8 @@ export async function GET(request: Request) {
             burnoutSensitivity: u.burnout_sensitivity,
         }));
 
-        if (userId) {
-            const { data: currentUser } = await supabase.from('users').select('id, role').eq('id', userId).maybeSingle();
-
-            if (currentUser && currentUser.role !== 'Admin') {
-                const { data: userProjects } = await supabase
+        if (auth.role !== 'Admin') {
+            const { data: userProjects } = await supabase
                     .from('project_members')
                     .select('project_id')
                     .eq('user_id', userId);
@@ -46,7 +45,6 @@ export async function GET(request: Request) {
                 }
 
                 users = users.filter((u: any) => allowedMemberIds.has(u.id));
-            }
         }
 
         const { data: allTasksData } = await supabase.from('tasks').select('*');

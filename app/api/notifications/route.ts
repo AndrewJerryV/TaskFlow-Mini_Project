@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 
 export async function GET(request: NextRequest) {
     try {
-        const searchParams = request.nextUrl.searchParams;
-        const userId = searchParams.get('userId');
-        const countOnly = searchParams.get('countOnly') === 'true';
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        if (!userId) {
-            return NextResponse.json({ error: 'User ID is required' }, { status: 400 });
-        }
+        const searchParams = request.nextUrl.searchParams;
+        const countOnly = searchParams.get('countOnly') === 'true';
+        const userId = auth.userId;
 
         if (countOnly) {
-            const supabase = getSupabaseForRequest(request);
+            const supabase = auth.supabase;
             const { count, error } = await supabase
                 .from('notifications')
                 .select('*', { count: 'exact', head: true })
@@ -25,7 +24,7 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ count: count || 0 });
         }
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { data, error } = await supabase
             .from('notifications')
             .select('*')
@@ -57,15 +56,15 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
-        const { id, userId, markAllRead } = body;
+        const { id, markAllRead } = body;
 
         if (markAllRead) {
-            if (!userId) {
-                return NextResponse.json({ error: 'User ID required for mark all read' }, { status: 400 });
-            }
-            const supabase = getSupabaseForRequest(request);
-            const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', userId);
+            const supabase = auth.supabase;
+            const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', auth.userId);
             if (error) {
                 console.error('Error marking all notifications read:', error);
                 return NextResponse.json({ error: 'Failed to mark all as read' }, { status: 500 });
@@ -77,8 +76,12 @@ export async function PATCH(request: NextRequest) {
             return NextResponse.json({ error: 'Notification ID required' }, { status: 400 });
         }
 
-        const supabase2 = getSupabaseForRequest(request);
-        const { error: markError } = await supabase2.from('notifications').update({ is_read: true }).eq('id', id);
+        const supabase2 = auth.supabase;
+        const { error: markError } = await supabase2
+            .from('notifications')
+            .update({ is_read: true })
+            .eq('id', id)
+            .eq('user_id', auth.userId);
         if (markError) {
             console.error('Error marking notification read:', markError);
             return NextResponse.json({ error: 'Failed to mark notification as read' }, { status: 500 });
@@ -92,6 +95,9 @@ export async function PATCH(request: NextRequest) {
 }
 export async function POST(request: NextRequest) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
         const { userId, type, title, message, link, entityId, projectId } = body;
 
@@ -99,7 +105,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
         }
 
-        const supabase3 = getSupabaseForRequest(request);
+        const supabase3 = auth.supabase;
         const { error: insertError } = await supabase3.from('notifications').insert({
             user_id: userId,
             type,

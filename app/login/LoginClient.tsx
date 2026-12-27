@@ -5,10 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { getSiteUrl } from '@/lib/site-url';
 import { getSupabase, resetSupabaseClient } from '../../lib/supabase';
-import { getPendingFirstAdminSetup, pendingFirstAdminMatches } from '@/lib/first-admin-setup';
 import {
   hasClientSupabaseConfig,
-  getLocalDeviceEnvValues,
   resolveClientEnvValues,
   saveLocalDeviceEnvValues,
   saveSessionDeviceEnvValues,
@@ -42,6 +40,7 @@ export default function LoginClient() {
     url: '',
     anonKey: '',
   });
+  const [inviteBannerVisible, setInviteBannerVisible] = useState(false);
   const formRef = useRef<HTMLFormElement | null>(null);
   const altchaRef = useRef<HTMLElement | null>(null);
   const altchaWidgetStyle: React.CSSProperties & Record<`--${string}`, string> = {
@@ -170,8 +169,6 @@ export default function LoginClient() {
     try {
       const vals = resolveClientEnvValues();
       const hasConfig = hasClientSupabaseConfig();
-      const storedLocal = getLocalDeviceEnvValues();
-      const issue = searchParams.get('issue');
       console.debug('[Env] Supabase client config present:', {
         hasConfig,
         url: vals.SUPABASE_URL ? '<present>' : '<missing>',
@@ -181,13 +178,6 @@ export default function LoginClient() {
         url: vals.SUPABASE_URL ?? '',
         anonKey: vals.SUPABASE_ANON_KEY ?? '',
       });
-      if (storedLocal?.SUPABASE_URL && storedLocal?.SUPABASE_ANON_KEY) {
-        setRememberSupabaseConfig(true);
-      }
-      if (issue === 'supabase') {
-        setSupabaseConfigNotice('Supabase configuration is missing. Enter it to continue.');
-      }
-      setSupabaseConfigModalOpen(!hasConfig || issue === 'supabase');
     } catch (e) {
       console.debug('[Env] Error checking Supabase client config', e);
     }
@@ -211,6 +201,16 @@ export default function LoginClient() {
   }, []);
 
   useEffect(() => {
+    try {
+      if (sessionStorage.getItem('taskflow_invited') === '1') {
+        setInviteBannerVisible(true);
+      }
+    } catch (e) {
+      console.debug('[Invite] Unable to read invite flag from sessionStorage', e);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!isLoading && currentUser) {
       const next = searchParams.get('next');
       router.replace(next || '/dashboard');
@@ -222,6 +222,15 @@ export default function LoginClient() {
       setError(authError);
     }
   }, [authError]);
+
+  const dismissInviteBanner = () => {
+    setInviteBannerVisible(false);
+    try {
+      sessionStorage.removeItem('taskflow_invited');
+    } catch (e) {
+      console.debug('[Invite] Unable to clear invite flag from sessionStorage', e);
+    }
+  };
 
   const loginRedirectUrl = getSiteUrl('/login');
 
@@ -290,44 +299,6 @@ export default function LoginClient() {
     return true;
   };
 
-  const tryConfirmPendingSetupAdmin = async () => {
-    const pendingAdmin = getPendingFirstAdminSetup();
-    if (!pendingFirstAdminMatches(pendingAdmin, 'email', email)) {
-      return false;
-    }
-
-    const envValues = resolveClientEnvValues();
-    if (!envValues.SUPABASE_URL || !envValues.SUPABASE_ACCESS_TOKEN) {
-      return false;
-    }
-
-    const supabase = getSupabase();
-    const { data } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        emailRedirectTo: loginRedirectUrl,
-      },
-    });
-
-    if (!data.user?.id) {
-      return false;
-    }
-
-    const confirmResponse = await apiFetch('/api/setup/confirm-admin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        supabaseUrl: envValues.SUPABASE_URL,
-        accessToken: envValues.SUPABASE_ACCESS_TOKEN,
-        userId: data.user.id,
-        email,
-      }),
-    });
-
-    return confirmResponse.ok;
-  };
-
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -366,21 +337,6 @@ export default function LoginClient() {
 
         if (signInError) {
           if (signInError.message.includes('Email not confirmed')) {
-            const confirmed = await tryConfirmPendingSetupAdmin();
-            if (confirmed) {
-              const { error: retryError } = await supabase.auth.signInWithPassword({
-                email,
-                password
-              });
-
-              if (!retryError) {
-                shouldResetAltcha = false;
-                setSuccess('Signing you in...');
-                router.replace('/dashboard');
-                return;
-              }
-            }
-
             setError('Please verify your email before signing in. Check your inbox for the verification link.');
           } else {
             setError(signInError.message);
@@ -551,6 +507,20 @@ export default function LoginClient() {
             {mode === 'signin' ? 'Sign in to continue' : 'Create your account'}
           </p>
         </div>
+
+        {inviteBannerVisible && (
+          <div className="mb-4 flex items-start justify-between gap-3 p-2.5 bg-green-50 border border-green-200 rounded-xl text-sm text-green-700">
+            <span>You&apos;ve been invited to join your team&apos;s workspace — create an account to get started.</span>
+            <button
+              type="button"
+              onClick={dismissInviteBanner}
+              aria-label="Dismiss invite message"
+              className="shrink-0 font-medium text-green-600 hover:text-green-800"
+            >
+              &times;
+            </button>
+          </div>
+        )}
 
         <form ref={formRef} onSubmit={handleEmailAuth} className="space-y-3 mb-4">
           <div>

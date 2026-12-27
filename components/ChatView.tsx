@@ -33,6 +33,8 @@ import { getSupabase } from '@/lib/supabase';
 import { isDemoMode } from '@/lib/demo-db';
 import { db } from '@/lib/db';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 interface ChatViewProps {
     projectId: string;
@@ -47,6 +49,7 @@ const QUICK_REACTIONS = ['\u{1F44D}', '\u2764\uFE0F', '\u{1F602}', '\u{1F62E}', 
 
 export default function ChatView({ projectId, projectMemberIds }: ChatViewProps) {
     const { currentUser, users } = useAuth();
+    const { confirmAction } = useConfirm();
     const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
     const [messages, setMessages] = useState<Message[]>([]);
     const [activeConversationId, setActiveConversationId] = useState<string>('project-room');
@@ -514,7 +517,11 @@ export default function ChatView({ projectId, projectMemberIds }: ChatViewProps)
     };
 
     const handleDeleteMessage = async (messageId: string) => {
-        if (!confirm('Are you sure you want to delete this message?')) return;
+        if (!(await confirmAction({
+            title: 'Delete message',
+            message: 'Are you sure you want to delete this message?',
+            danger: true,
+        }))) return;
         try {
             const success = await db.deleteMessage(messageId);
             if (success) {
@@ -942,7 +949,20 @@ export default function ChatView({ projectId, projectMemberIds }: ChatViewProps)
                     className="flex-1 overflow-y-auto bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.09),transparent_28%),radial-gradient(circle_at_top_right,rgba(99,102,241,0.08),transparent_24%),linear-gradient(180deg,#f8fbff_0%,#eef4ff_52%,#f8fafc_100%)] px-5 py-4 dark:bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.16),transparent_22%),radial-gradient(circle_at_top_right,rgba(99,102,241,0.14),transparent_20%),linear-gradient(180deg,#0f172a_0%,#111827_100%)]"
                 >
                     {loading ? (
-                        <div className="mt-20 text-center text-gray-500">Loading messages...</div>
+                        <div className="space-y-4">
+                            {Array.from({ length: 4 }).map((_, i) => {
+                                const isOwn = i % 2 === 1;
+                                return (
+                                    <div key={i} className={`flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
+                                        <div className="max-w-[75%] space-y-2">
+                                            <Skeleton className={`h-3 w-20 ${isOwn ? 'ml-auto' : ''}`} />
+                                            <Skeleton className={isOwn ? 'rounded-2xl rounded-br-sm h-10 w-56 bg-blue-200 dark:bg-blue-900/40' : 'rounded-2xl rounded-bl-sm h-10 w-64'} />
+                                            <Skeleton className={isOwn ? 'rounded-2xl rounded-br-sm h-6 w-40 bg-blue-200 dark:bg-blue-900/40' : 'rounded-2xl rounded-bl-sm h-6 w-48'} />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
                     ) : messages.length === 0 ? (
                         <div className="mt-20 text-center">
                             <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/30">

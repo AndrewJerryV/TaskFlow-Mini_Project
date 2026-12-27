@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
+import { authenticateRequest } from '@/lib/server-auth';
 
 export async function GET(request: Request) {
+  const auth = await authenticateRequest(request);
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
   const { searchParams } = new URL(request.url);
   const owner = searchParams.get('owner');
   const repo = searchParams.get('repo');

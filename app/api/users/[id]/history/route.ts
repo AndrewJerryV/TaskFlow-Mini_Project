@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isAdmin, isManagerOrAbove } from '@/lib/server-auth';
 
 // In Next.js 15+, params is a Promise
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { id } = await params;
+        if (id !== auth.userId && !isAdmin(auth) && !isManagerOrAbove(auth)) {
+            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        }
         const userId = id;
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
 
         const tasksPromise = supabase
             .from('tasks')

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isManagerOrAbove } from '@/lib/server-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { sendProjectMemberAdded, sendProjectMemberRemoved } from '@/lib/email';
 
@@ -8,9 +8,16 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const projectId = (await params).id;
-        const supabase = getSupabaseForRequest(request);
-        const { data: membership } = await supabase.from('project_members').select('user_id').eq('project_id', projectId);
+        const supabase = auth.supabase;
+        const { data: membership, error } = await supabase.from('project_members').select('user_id').eq('project_id', projectId);
+        if (error) {
+            console.error('Error fetching project members:', error);
+            return NextResponse.json({ error: 'Failed to fetch members' }, { status: 500 });
+        }
         return NextResponse.json((membership || []).map((m: any) => m.user_id));
     } catch (error) {
         console.error('Error fetching project members:', error);
@@ -23,20 +30,19 @@ export async function POST(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
-        const projectId = (await params).id;
-        const { userIds, requestUserId } = await request.json();
-        const supabase = getSupabaseForRequest(request);
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        console.log(`Updating members for project ${projectId}. New list:`, userIds);
-
-        if (!requestUserId) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        }
-
-        const { data: requestUser } = await supabase.from('users').select('id, name, role').eq('id', requestUserId).maybeSingle();
-        if (!requestUser || (requestUser.role !== 'Admin' && requestUser.role !== 'Manager')) {
+        if (!isManagerOrAbove(auth)) {
             return NextResponse.json({ error: 'Forbidden. Only Admins and Managers can add members.' }, { status: 403 });
         }
+
+        const projectId = (await params).id;
+        const { userIds } = await request.json();
+        const supabase = auth.supabase;
+        const requestUser = { id: auth.userId, name: auth.name, role: auth.role };
+
+        console.log(`Updating members for project ${projectId}. New list:`, userIds);
 
         if (!Array.isArray(userIds)) {
             return NextResponse.json({ error: 'userIds must be an array' }, { status: 400 });

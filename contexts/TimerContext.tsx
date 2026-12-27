@@ -56,14 +56,13 @@ export function TimerProvider({ children }: { children: ReactNode }) {
                     return;
                 }
 
-                // 2. Fallback to localStorage if DB is empty but we had something (less likely now)
+                // 2. No active timer in the DB — discard any stale localStorage
+                // ghost instead of resurrecting it as an untracked timer that
+                // can never be stopped or logged properly.
                 const savedTimer = localStorage.getItem(`${STORAGE_KEY}_${currentUser.id}`);
                 if (savedTimer) {
-                    const parsed = JSON.parse(savedTimer);
-                    setActiveTimer(parsed);
-                    const start = new Date(parsed.startTime);
-                    const diff = Math.floor((new Date().getTime() - start.getTime()) / 60000);
-                    setElapsedMinutes(Math.max(0, diff));
+                    console.warn('Discarding stale local timer without a matching database entry');
+                    localStorage.removeItem(`${STORAGE_KEY}_${currentUser.id}`);
                 }
             } catch (e) {
                 console.error('Failed to sync timer', e);
@@ -150,8 +149,9 @@ export function TimerProvider({ children }: { children: ReactNode }) {
                 const stoppedEntry = await db.stopTimeEntry(dbTimerId, 'Logged via TaskFlow Timer');
                 if (!stoppedEntry) throw new Error('Failed to stop timer in DB');
             } else {
-                const stoppedEntries = await db.stopActiveTimersForUser(currentUser.id, undefined, 'Logged via TaskFlow Timer');
-                if (stoppedEntries.length === 0) throw new Error('Failed to stop timer in DB');
+                // Local-only timer (or already stopped elsewhere): stopping zero
+                // entries is not an error — just proceed to clear local state.
+                await db.stopActiveTimersForUser(currentUser.id, undefined, 'Logged via TaskFlow Timer');
             }
 
             // Clear local state after server confirms stop.

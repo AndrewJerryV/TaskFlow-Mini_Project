@@ -26,6 +26,7 @@ export function SupabaseGuard({ children }: { children: React.ReactNode }) {
   const [createError, setCreateError] = useState('');
   const [saving, setSaving] = useState(false);
   const [creatingTables, setCreatingTables] = useState(false);
+  const [inviteApplied, setInviteApplied] = useState(false);
 
   const handleStartDemoMode = () => {
     enableDemoMode();
@@ -36,8 +37,39 @@ export function SupabaseGuard({ children }: { children: React.ReactNode }) {
   const isLanding = typeof window !== 'undefined' && window.location.pathname === '/landing';
 
   useEffect(() => {
+    const consumeInviteFromHash = (): boolean => {
+      try {
+        if (!window.location.hash.startsWith('#invite=')) return false;
+        const encoded = window.location.hash.slice('#invite='.length);
+        const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+        const parsed = JSON.parse(atob(padded)) as { u?: unknown; k?: unknown };
+        let urlValid = false;
+        try {
+          const parsedUrl = new URL(String(parsed.u));
+          urlValid = parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:';
+        } catch {
+          urlValid = false;
+        }
+        if (!urlValid || typeof parsed.k !== 'string' || !parsed.k.trim()) return false;
+        saveLocalDeviceEnvValues({ SUPABASE_URL: String(parsed.u), SUPABASE_ANON_KEY: parsed.k });
+        resetSupabaseClient();
+        try {
+          sessionStorage.setItem('taskflow_invited', '1');
+        } catch {
+          // Ignore storage failures; invite still applies.
+        }
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        setInviteApplied(true);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
     try {
       if (isLanding || isDemoMode()) { setState('ready'); return; }
+      if (consumeInviteFromHash()) { setState('ready'); return; }
       setState(hasClientSupabaseConfig() ? 'ready' : 'missing');
     } catch (err) {
       console.error('SupabaseGuard initialization error:', err);
@@ -130,6 +162,15 @@ export function SupabaseGuard({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const handleSkipSchema = async () => {
+    try {
+      await persistConfig(url.trim(), anonKey.trim(), '');
+      setState('ready');
+    } catch {
+      setCreateError('Could not save your Supabase configuration. Try again.');
+    }
+  };
+
   if (state === 'loading') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top_left,#e8fff5_0,#f7f9fc_38%,#f8f9fc_100%)]">
@@ -160,10 +201,16 @@ export function SupabaseGuard({ children }: { children: React.ReactNode }) {
             </h1>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-gray-500">
               {wizardStep === 'schema'
-                ? 'This project does not have the TaskFlow tables yet. Enter a Supabase access token and they will be created automatically.'
-                : 'Enter your Supabase URL and anon key. Your tables are created automatically the first time you connect.'}
+                ? 'This project does not have the TaskFlow tables yet. You can create them now with a Supabase access token, or skip this step and create them after signing up.'
+                : 'Enter your Supabase URL and anon key. Your tables are created automatically the first time you connect. The first person to sign up becomes the Admin.'}
             </p>
           </div>
+
+          {state === 'missing' && inviteApplied && (
+            <div className="mb-4 rounded-2xl border border-[#3ecf8e]/40 bg-[#e9fbf4] p-4 text-sm font-medium text-[#119c67]">
+              Invite applied — your team&apos;s workspace is connected.
+            </div>
+          )}
 
           <div className="mb-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-[0_14px_45px_rgba(15,23,42,0.04)]">
             <div className="mb-3 flex items-start justify-between gap-4">
@@ -303,6 +350,14 @@ export function SupabaseGuard({ children }: { children: React.ReactNode }) {
               >
                 {creatingTables ? <Loader2 size={18} className="animate-spin" /> : <Database size={18} />}
                 {creatingTables ? 'Creating tables...' : 'Create tables & connect'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSkipSchema}
+                disabled={creatingTables}
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-[#3ecf8e]/40 bg-[#e9fbf4] px-5 py-3 text-sm font-bold text-[#119c67] transition hover:bg-[#d9f6ea] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Skip for now — finish setup after signing up
               </button>
               <button
                 type="button"

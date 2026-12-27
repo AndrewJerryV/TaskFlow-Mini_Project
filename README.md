@@ -143,7 +143,7 @@ per-request tenant keys before any global configuration).
 ### Prerequisites
 
 - Node.js 18+
-- npm
+- pnpm
 - A Supabase project (or use the automatic table creation during connect)
 
 ### Install
@@ -155,7 +155,7 @@ pnpm install
 ### Run the app
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
 Open `http://localhost:3000`.

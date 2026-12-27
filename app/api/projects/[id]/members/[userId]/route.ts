@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
-import { getSupabaseAdmin } from '@/lib/supabase-admin';
+import { authenticateRequest, isManagerOrAbove } from '@/lib/server-auth';
 import { sendProjectMemberRemoved } from '@/lib/email';
 
 export async function DELETE(
@@ -8,20 +7,17 @@ export async function DELETE(
     { params }: { params: Promise<{ id: string; userId: string }> }
 ) {
     try {
-        const { id: projectId, userId } = await params;
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        const { searchParams } = new URL(request.url);
-        const requestUserId = searchParams.get('requestUserId');
-
-        if (!requestUserId) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        }
-
-        const supabase = getSupabaseForRequest(request);
-        const { data: requestUser } = await supabase.from('users').select('id, name, role').eq('id', requestUserId).maybeSingle();
-        if (!requestUser || (requestUser.role !== 'Admin' && requestUser.role !== 'Manager')) {
+        if (!isManagerOrAbove(auth)) {
             return NextResponse.json({ error: 'Forbidden. Only Admins and Managers can remove members.' }, { status: 403 });
         }
+
+        const { id: projectId, userId } = await params;
+
+        const supabase = auth.supabase;
+        const requestUser = { id: auth.userId, name: auth.name, role: auth.role };
 
         const { data: project } = await supabase.from('projects').select('*').eq('id', projectId).maybeSingle();
         if (!project) {

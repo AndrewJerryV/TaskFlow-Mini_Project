@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Video, ExternalLink, X, Copy, Check, Users, Settings, Save, Trash2 } from 'lucide-react';
 import { db } from '@/lib/db';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
+import { useToast } from '@/components/ui/Toast';
 
 interface VideoRoomProps {
     projectId: string;
@@ -20,6 +21,7 @@ export default function VideoRoom({ projectId, onLeave }: VideoRoomProps) {
     const [isEditing, setIsEditing] = useState(false);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const { showToast } = useToast();
 
     // Fetch stored meeting URL
     useEffect(() => {
@@ -91,8 +93,9 @@ export default function VideoRoom({ projectId, onLeave }: VideoRoomProps) {
             await navigator.clipboard.writeText(meetingUrl);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
+            showToast({ type: 'success', message: 'Meeting link copied to clipboard' });
         } catch {
-            prompt('Copy this meeting link:', meetingUrl);
+            showToast({ type: 'error', message: 'Failed to copy meeting link' });
         }
     };
 

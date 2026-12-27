@@ -5,11 +5,6 @@ import { getSupabase } from '../lib/supabase';
 import { User } from '@/types';
 import { hasClientSupabaseConfig } from '@/lib/browser-supabase-config';
 import { db } from '@/lib/db';
-import {
-  clearPendingFirstAdminSetup,
-  getPendingFirstAdminSetup,
-  pendingFirstAdminMatches,
-} from '@/lib/first-admin-setup';
 
 import { isDemoMode, getDemoDb, disableDemoMode } from '@/lib/demo-db';
 
@@ -18,14 +13,96 @@ interface AuthContextType {
   users: User[];
   isLoading: boolean;
   authError: string;
+  /** True when the connected Supabase project is missing the TaskFlow tables and must run schema setup. */
+  needsSchemaSetup: boolean;
+  setNeedsSchemaSetup: (value: boolean) => void;
   login: (user: User) => void;
   logout: () => Promise<void>;
   setCurrentUser: (user: User | null) => void;
   setAuthError: (message: string) => void;
   isLoggingOut: boolean;
+  /** Re-runs session restore (used after tables are created to load the profile). */
+  reloadSession: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function isMissingTableError(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null;
+  const code = typeof e?.code === 'string' ? e.code : '';
+  const message = typeof e?.message === 'string' ? e.message : '';
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    /relation "?public\.users"? does not exist/i.test(message)
+  );
+}
+
+/**
+ * Loads the user's profile row, creating it on first sign-in.
+ * The DATABASE decides the role: the `assign_first_user_admin` trigger makes
+ * the very first profile the Admin and every later one a Member. Clients
+ * never send a role.
+ */
+async function loadOrCreateProfile(
+    supabase: ReturnType<typeof getSupabase>,
+    userId: string,
+    email: string | null,
+    provider: string | undefined,
+    handlers: { onSchemaMissing: () => void }
+): Promise<ProfileRow | null> {
+    void provider;
+    const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle<ProfileRow>();
+
+    if (!error && data) return data;
+
+    if (error && isMissingTableError(error)) {
+        console.warn('[Auth] TaskFlow tables are missing — schema setup required.');
+        handlers.onSchemaMissing();
+        return null;
+    }
+    if (error) {
+        console.error('[SignIn] Error loading user profile:', error);
+    }
+
+    const insert = await supabase
+        .from('users')
+        .insert({
+            id: userId,
+            email,
+            name: email?.split('@')[0] ?? 'User',
+            skills: [],
+            wellness_score: 0,
+            max_workload: 5,
+        })
+        .select()
+        .maybeSingle<ProfileRow>();
+
+    if (insert.error) {
+        if (isMissingTableError(insert.error)) {
+            console.warn('[Auth] TaskFlow tables are missing — schema setup required.');
+            handlers.onSchemaMissing();
+            return null;
+        }
+        if (insert.error.code === '23505') {
+            // A concurrent signup created the profile first — just load it.
+            const re = await supabase
+                .from('users')
+                .select('*')
+                .eq('id', userId)
+                .maybeSingle<ProfileRow>();
+            return re.data ?? null;
+        }
+        console.error('[SignIn] Failed to create profile:', insert.error);
+        return null;
+    }
+
+    return insert.data;
+}
 
 type ProfileRow = {
   id: string;
@@ -69,6 +146,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+  const [needsSchemaSetup, setNeedsSchemaSetup] = useState(false);
+
+  // Single-flight guard: the getSession() path and the onAuthStateChange
+  // listener can both trigger loadProfile for the same user concurrently.
+  const profileLoadRef = useRef<Map<string, Promise<void>>>(new Map());
+  const loadSessionRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     let listener: { subscription: { unsubscribe: () => void } } | null = null;
@@ -167,15 +250,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.error('Failed to fetch users in context', e);
         }
 
-      } catch (err) {
-        console.error('Auth init error:', err);
-        setCurrentUser(null);
+      } catch (err: unknown) {
+        // AbortError is a harmless race between getSession() and onAuthStateChange
+        // competing for Supabase's internal auth lock — ignore it.
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          console.warn('[Auth] Auth init aborted (lock steal) — will settle via onAuthStateChange');
+        } else {
+          console.error('Auth init error:', err);
+          setCurrentUser(null);
+        }
       } finally {
         setIsLoading(false);
       }
     };
 
-    loadSession();
+    loadSessionRef.current = loadSession;
+    void loadSession();
 
     return () => {
       listener?.subscription.unsubscribe();
@@ -183,71 +273,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loadProfile = async (userId: string, email: string | null, provider?: string) => {
-    const supabase = getSupabase();
-    console.log('[SignIn] Loading profile for user:', userId);
-    const { data: profileResult, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', userId)
-      .single<ProfileRow>();
-    let data: ProfileRow | null = profileResult;
+    // Single-flight: concurrent invocations for the same user share one promise
+    const inflight = profileLoadRef.current.get(userId);
+    if (inflight) return inflight;
 
-    if (error) {
-      console.error('[SignIn] Error loading user profile:', error);
-    }
+    const task = (async () => {
+      const supabase = getSupabase();
+      const data = await loadOrCreateProfile(supabase, userId, email, provider, {
+        onSchemaMissing: () => setNeedsSchemaSetup(true),
+      });
+      if (!data) return;
+      applyProfileToState(data as ProfileRow, email, provider);
+    })().finally(() => {
+      profileLoadRef.current.delete(userId);
+    });
 
-    // If the first-admin setup flow just completed, create that admin profile.
-    if (error && error.code === 'PGRST116') {
-      const normalizedProvider = provider ?? 'email';
-      const pendingAdmin = getPendingFirstAdminSetup();
-      const shouldCreateFirstAdmin = pendingFirstAdminMatches(
-        pendingAdmin,
-        normalizedProvider,
-        email
-      );
+    profileLoadRef.current.set(userId, task);
+    return task;
+  };
 
-      if (provider && provider !== 'email' && !shouldCreateFirstAdmin) {
-        setAuthError('You are not an existing user.');
-        await supabase.auth.signOut();
-        setCurrentUser(null);
-        return;
-      }
-
-      console.log('[SignIn] Creating new user profile for:', userId);
-      const { data: created, error: insertError } = await supabase
-        .from('users')
-        .insert({
-          id: userId,
-          email,
-          name: shouldCreateFirstAdmin
-            ? pendingAdmin?.name
-            : email?.split('@')[0] ?? 'User',
-          role: shouldCreateFirstAdmin ? 'Admin' : 'Member',
-          skills: [],
-          wellness_score: shouldCreateFirstAdmin ? 85 : 0,
-          max_workload: shouldCreateFirstAdmin ? 5 : 0
-        })
-        .select()
-        .single<ProfileRow>();
-
-      if (insertError) {
-        console.error('[SignIn] Failed to create profile:', insertError);
-        setCurrentUser(null);
-        return;
-      }
-
-      data = created;
-      if (shouldCreateFirstAdmin) {
-        clearPendingFirstAdminSetup();
-      }
-    }
-
-    if (!data) {
-      console.error('[SignIn] No user data returned after profile load.');
-      setCurrentUser(null);
-      return;
-    }
-
+  const applyProfileToState = (data: ProfileRow, email: string | null, provider?: string) => {
     const mappedUser: User = {
       id: data.id,
       name: data.name ?? email ?? 'User',
@@ -281,7 +326,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     setAuthError('');
     setCurrentUser(mappedUser);
-    console.log('[SignIn] User profile loaded and set:', mappedUser);
   };
 
   const login = (_user: User) => { };
@@ -322,11 +366,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         users,
         isLoading,
         authError,
+        needsSchemaSetup,
+        setNeedsSchemaSetup,
         login,
         logout,
         setCurrentUser,
         setAuthError,
-        isLoggingOut
+        isLoggingOut,
+        reloadSession: () => { void loadSessionRef.current?.(); }
       }}
     >
       {children}

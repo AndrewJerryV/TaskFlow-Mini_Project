@@ -1,16 +1,18 @@
 import { Project } from '@/types';
 import { NextResponse } from 'next/server';
 import { sendProjectMemberAdded } from '@/lib/email';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isAdmin, isManagerOrAbove } from '@/lib/server-auth';
+import { getSiteUrl } from '@/lib/site-url';
 
 export async function GET(request: Request) {
     try {
-        const { searchParams } = new URL(request.url);
-        const userId = searchParams.get('userId');
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         let projects: any[] = [];
-        if (userId) {
+        if (!isManagerOrAbove(auth)) {
+            const userId = auth.userId;
             const { data: owned } = await supabase.from('projects').select('*').eq('owner_id', userId);
             const { data: memberships } = await supabase.from('project_members').select('project_id').eq('user_id', userId);
             const memberProjectIds = (memberships || []).map((m: any) => m.project_id);
@@ -50,23 +52,34 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
 
         // Basic validation
-        if (!body.name || !body.key || !body.ownerId) {
-            return NextResponse.json({ error: 'Name, Key, and Owner ID are required' }, { status: 400 });
+        if (!body.name || !body.key) {
+            return NextResponse.json({ error: 'Name and Key are required' }, { status: 400 });
         }
 
-        const supabase = getSupabaseForRequest(request);
-        const { data: requestUser } = await supabase.from('users').select('id, role, name, email').eq('id', body.ownerId).maybeSingle();
-        if (!requestUser || requestUser.role !== 'Admin') return NextResponse.json({ error: 'Forbidden. Only Admins can create projects.' }, { status: 403 });
+        // Acting requester is always the verified user; a different ownerId requires Manager/Admin
+        let resolvedOwnerId = auth.userId;
+        if (body.ownerId && body.ownerId !== auth.userId) {
+            if (!isManagerOrAbove(auth)) {
+                return NextResponse.json({ error: 'Only Admins and Managers can create projects owned by someone else' }, { status: 403 });
+            }
+            resolvedOwnerId = body.ownerId;
+        }
+
+        const supabase = auth.supabase;
+        const requestUser = { id: auth.userId, role: auth.role, name: auth.name, email: auth.email };
 
         const newProject: Project = {
             id: crypto.randomUUID(),
             name: body.name,
             description: body.description || '',
             key: body.key,
-            ownerId: body.managerId || body.ownerId, // Use managerId as owner if provided
+            ownerId: resolvedOwnerId,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
         };
@@ -87,13 +100,13 @@ export async function POST(request: Request) {
 
         if (body.memberIds && Array.isArray(body.memberIds)) {
             for (const memberId of body.memberIds) {
-                if (memberId !== body.ownerId) {
+                if (memberId !== newProject.ownerId) {
                     await supabase.from('project_members').insert({ project_id: newProject.id, user_id: memberId, role: 'Member' });
                     try {
                         const { data: user } = await supabase.from('users').select('*').eq('id', memberId).maybeSingle();
                         if (user && user.email) {
                             const addedByName = requestUser?.name || 'Someone';
-                            const projectLink = `/projects/${newProject.id}`;
+                            const projectLink = getSiteUrl(`/projects/${newProject.id}`);
                             await sendProjectMemberAdded(user.email, newProject.name, addedByName, projectLink).catch(e => console.error('Email error (initial add):', e));
                         }
                     } catch (err) {
@@ -112,22 +125,21 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const id = searchParams.get('id');
-        const userId = searchParams.get('userId');
 
         if (!id) {
             return NextResponse.json({ error: 'Project ID is required' }, { status: 400 });
         }
 
-        if (!userId) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+        if (!isAdmin(auth)) {
+            return NextResponse.json({ error: 'Forbidden. Only Admins can delete projects.' }, { status: 403 });
         }
 
-        const supabase2 = getSupabaseForRequest(request);
-        const { data: requestUser2 } = await supabase2.from('users').select('id, role').eq('id', userId).maybeSingle();
-        if (!requestUser2 || requestUser2.role !== 'Admin') return NextResponse.json({ error: 'Forbidden. Only Admins can delete projects.' }, { status: 403 });
-
+        const supabase2 = auth.supabase;
         const { error: deleteErr } = await supabase2.from('projects').delete().eq('id', id);
         if (deleteErr) return NextResponse.json({ error: 'Failed to delete project' }, { status: 500 });
 

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { guardSetupRequest, getErrorMessage, runManagementQuery } from '@/lib/setup-guard';
 
 const TASKFLOW_SCHEMA_SQL = `
 create extension if not exists pgcrypto;
@@ -242,66 +243,69 @@ create index if not exists idx_notifications_user_id on public.notifications(use
 create index if not exists idx_time_entries_user_id on public.time_entries(user_id);
 `;
 
-function getProjectRef(supabaseUrl: string) {
-  try {
-    const host = new URL(supabaseUrl).hostname;
-    const [ref, ...rest] = host.split('.');
-    if (!ref || rest.join('.') !== 'supabase.co') {
-      return null;
-    }
-    return ref;
-  } catch {
-    return null;
-  }
-}
+/**
+ * Server-enforced rule: the FIRST profile ever inserted into public.users
+ * becomes the Admin; every later insert is forced to Member regardless of
+ * what the client sends. Idempotent — safe to run on projects where the
+ * tables already exist.
+ */
+const FIRST_ADMIN_TRIGGER_SQL = `
+create or replace function public.assign_first_user_admin()
+returns trigger
+language plpgsql
+as $fn$
+begin
+  if not exists (select 1 from public.users) then
+    new.role := 'Admin';
+  else
+    new.role := 'Member';
+  end if;
+  return new;
+end;
+$fn$;
 
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Unknown setup error';
-}
+do $$
+begin
+  if exists (
+    select 1 from information_schema.tables
+    where table_schema = 'public' and table_name = 'users'
+  ) then
+    execute 'drop trigger if exists trg_assign_first_user_admin on public.users';
+    execute 'create trigger trg_assign_first_user_admin before insert on public.users for each row execute function public.assign_first_user_admin()';
+  end if;
+exception when others then
+  null;
+end $$;
+`;
 
 export async function POST(request: Request) {
   try {
     const body = await request.json() as {
       supabaseUrl?: string;
       accessToken?: string;
+      setupSecret?: string;
     };
 
-    const supabaseUrl = body.supabaseUrl?.trim();
-    const accessToken = body.accessToken?.trim();
-    const projectRef = supabaseUrl ? getProjectRef(supabaseUrl) : null;
+    const guard = guardSetupRequest(request, body);
+    if (!guard.ok) return guard.response;
 
-    if (!supabaseUrl || !projectRef) {
-      return NextResponse.json(
-        { ok: false, error: 'Enter a valid Supabase project URL.' },
-        { status: 400 }
-      );
-    }
+    const { projectRef, accessToken } = guard;
 
-    if (!accessToken) {
-      return NextResponse.json(
-        { ok: false, error: 'Enter a Supabase access token to create tables.' },
-        { status: 400 }
-      );
-    }
+    // Install/refresh the first-admin trigger (idempotent, works even when
+    // the tables already exist so existing deployments pick it up too).
+    await runManagementQuery(projectRef, accessToken, FIRST_ADMIN_TRIGGER_SQL, false);
 
     // Check if the users table already exists. If it does, skip schema creation entirely
     // so existing data is never touched or recreated.
-    const checkResponse = await fetch(`https://api.supabase.com/v1/projects/${projectRef}/database/query`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        query: `select case when exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'users') then 1 else 0 end as table_exists;`,
-        read_only: true,
-      }),
-    });
+    const check = await runManagementQuery(
+      projectRef,
+      accessToken,
+      `select case when exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'users') then 1 else 0 end as table_exists;`,
+      true
+    );
 
-    const checkResult = await checkResponse.json().catch(() => null);
-
-    if (checkResponse.ok && Array.isArray(checkResult?.result) && checkResult.result[0]) {
-      const tableExists = Number(checkResult.result[0].table_exists);
+    if (check.ok && Array.isArray(check.result?.result) && check.result.result[0]) {
+      const tableExists = Number(check.result.result[0].table_exists);
       if (tableExists === 1) {
         return NextResponse.json({
           ok: true,
@@ -311,25 +315,13 @@ export async function POST(request: Request) {
       }
     }
 
-    const response = await fetch(`https://api.supabase.com/v1/projects/${projectRef}/database/query`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        query: TASKFLOW_SCHEMA_SQL,
-        read_only: false,
-      }),
-    });
-
-    const result = await response.json().catch(() => null);
+    const response = await runManagementQuery(projectRef, accessToken, TASKFLOW_SCHEMA_SQL, false);
 
     if (!response.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error: result?.message || result?.error || 'Supabase could not create the tables.',
+          error: response.message || 'Supabase could not create the tables.',
         },
         { status: response.status }
       );

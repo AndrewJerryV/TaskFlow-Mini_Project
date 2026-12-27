@@ -5,25 +5,18 @@ import { useRouter, usePathname } from 'next/navigation';
 import { useEffect, useState, useRef, ReactNode } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { NotificationBell } from '@/components/NotificationBell';
+import { CommandPalette } from '@/components/CommandPalette';
 import { LogOut, Search, Folder, CheckSquare, X, Users } from 'lucide-react';
 import { getRoleColor } from '@/lib/utils';
-import { Project, Task, User } from '@/types';
-import { db } from '@/lib/db';
+import { SearchResult, useGlobalSearch } from '@/lib/use-global-search';
 import { TimerRunningIndicator } from '@/components/TimerRunningIndicator';
 import { TimerProvider } from '@/contexts/TimerContext';
+import { SchemaSetupPrompt } from '@/components/SchemaSetupPrompt';
 import { hasClientSupabaseConfig } from '@/lib/browser-supabase-config';
 import { isDemoMode } from '@/lib/demo-db';
 
 interface AuthenticatedLayoutProps {
     children: ReactNode;
-}
-
-interface SearchResult {
-    type: 'project' | 'task' | 'user';
-    id: string;
-    title: string;
-    subtitle?: string;
-    projectId?: string;
 }
 
 const PUBLIC_PATHS = ['/login', '/', '/setup', '/landing'];
@@ -38,16 +31,13 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
 
     // Search state
     const [searchQuery, setSearchQuery] = useState('');
-    const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+    const { results: searchResults, isSearching } = useGlobalSearch(searchQuery);
     const [showResults, setShowResults] = useState(false);
-    const [isSearching, setIsSearching] = useState(false);
     const searchRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        if (pathname !== '/login' && requiresSupabaseConfig && !hasSupabaseConfig) {
-            const query = typeof window !== 'undefined' ? window.location.search.slice(1) : '';
-            const nextPath = query ? `${pathname}?${query}` : pathname;
-            router.replace(`/login?issue=supabase&next=${encodeURIComponent(nextPath)}`);
+        if (requiresSupabaseConfig && !hasSupabaseConfig) {
+            router.replace('/setup');
             return;
         }
 
@@ -67,90 +57,6 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    // Search when query changes
-    useEffect(() => {
-        const searchData = async () => {
-            if (searchQuery.trim().length < 2) {
-                setSearchResults([]);
-                return;
-            }
-
-            setIsSearching(true);
-            try {
-                const query = searchQuery.toLowerCase();
-                const results: SearchResult[] = [];
-
-                const [projectData, taskData, userData] = await Promise.all([
-                    db.getProjects(currentUser?.id),
-                    db.getTasks(),
-                    users.length ? Promise.resolve(users) : db.getUsers(),
-                ]);
-
-                const projects = Array.isArray(projectData) ? projectData : [];
-                projects
-                    .filter(p => p.name.toLowerCase().includes(query) || p.description?.toLowerCase().includes(query))
-                    .slice(0, 5)
-                    .forEach(p => {
-                        results.push({
-                            type: 'project',
-                            id: p.id,
-                            title: p.name,
-                            subtitle: p.description
-                        });
-                    });
-
-                const resolvedUsers = Array.isArray(userData) ? userData : [];
-                resolvedUsers
-                    .filter(u =>
-                        u.name.toLowerCase().includes(query) ||
-                        u.email.toLowerCase().includes(query) ||
-                        u.role.toLowerCase().includes(query) ||
-                        (u.skills && u.skills.some((s: string) => s.toLowerCase().includes(query)))
-                    )
-                    .slice(0, 5)
-                    .forEach(u => {
-                        results.push({
-                            type: 'user',
-                            id: u.id,
-                            title: u.name,
-                            subtitle: `${u.role} • ${u.skills?.slice(0, 2).join(', ')}${u.skills?.length > 2 ? '...' : ''}`
-                        });
-                    });
-
-                const allTasks = Array.isArray(taskData) ? taskData : [];
-                const filteredTasks = currentUser?.role === 'Member'
-                    ? allTasks.filter(t => !t.isPrivate || t.assigneeId === currentUser.id)
-                    : allTasks;
-
-                filteredTasks
-                    .filter(t =>
-                        t.title.toLowerCase().includes(query) ||
-                        t.description?.toLowerCase().includes(query) ||
-                        (t.tags && t.tags.some(tag => tag.toLowerCase().includes(query)))
-                    )
-                    .slice(0, 5)
-                    .forEach(t => {
-                        results.push({
-                            type: 'task',
-                            id: t.id,
-                            title: t.title,
-                            subtitle: `${t.status} • ${t.priority}${t.tags?.length ? ` • ${t.tags.join(', ')}` : ''}`,
-                            projectId: t.projectId
-                        });
-                    });
-
-                setSearchResults(results);
-            } catch (error) {
-                console.error('Search error:', error);
-            } finally {
-                setIsSearching(false);
-            }
-        };
-
-        const debounce = setTimeout(searchData, 300);
-        return () => clearTimeout(debounce);
-    }, [currentUser?.id, currentUser?.role, searchQuery, users]);
-
     const handleResultClick = (result: SearchResult) => {
         if (result.type === 'project') {
             router.push(`/projects/${result.id}`);
@@ -165,7 +71,6 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
 
     const clearSearch = () => {
         setSearchQuery('');
-        setSearchResults([]);
         setShowResults(false);
     };
 
@@ -244,6 +149,11 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
                                     className="w-full max-w-md p-1.5 pl-8 pr-8 text-sm border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500 bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400"
                                 />
                                 <Search className="absolute w-4 h-4 text-gray-400 left-2.5 top-1/2 transform -translate-y-1/2" />
+                                {!searchQuery && (
+                                    <span className="hidden sm:inline-flex absolute right-2.5 top-1/2 transform -translate-y-1/2 pointer-events-none items-center rounded border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 px-1.5 py-0.5 text-[10px] font-medium text-gray-400 dark:text-gray-500">
+                                        Ctrl K
+                                    </span>
+                                )}
                                 {searchQuery && (
                                     <button
                                         onClick={clearSearch}
@@ -341,6 +251,8 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
                         </main>
                     </div>
                 </div>
+                <SchemaSetupPrompt />
+                <CommandPalette />
             </div>
         </TimerProvider>
     );

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { createPortal } from 'react-dom';
 
 interface AutocompleteInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
@@ -17,6 +17,7 @@ export function AutocompleteInput({ options, onSelection, value, onChange, ...pr
 
     const containerRef = useRef<HTMLDivElement>(null);
     const dropdownRef = useRef<HTMLUListElement>(null);
+    const listId = useId();
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -88,19 +89,31 @@ export function AutocompleteInput({ options, onSelection, value, onChange, ...pr
     }, [value, options, isOpen]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
-        if (filteredOptions.length === 0) return;
+        if (e.key === 'Escape') {
+            setIsOpen(false);
+            setSelectedIndex(-1);
+            return;
+        }
 
         if (e.key === 'ArrowDown') {
             e.preventDefault();
+            if (!isOpen || filteredOptions.length === 0) {
+                setIsOpen(true);
+                return;
+            }
             setSelectedIndex(prev => (prev < filteredOptions.length - 1 ? prev + 1 : prev));
-        } else if (e.key === 'ArrowUp') {
+            return;
+        }
+
+        if (filteredOptions.length === 0) return;
+
+        if (e.key === 'ArrowUp') {
             e.preventDefault();
             setSelectedIndex(prev => (prev > 0 ? prev - 1 : 0));
-        } else if (e.key === 'Enter' && selectedIndex >= 0) {
+        } else if (e.key === 'Enter') {
             e.preventDefault();
-            selectOption(filteredOptions[selectedIndex]);
-        } else if (e.key === 'Escape') {
-            setIsOpen(false);
+            const idx = selectedIndex >= 0 ? selectedIndex : 0;
+            selectOption(filteredOptions[idx]);
         }
     };
 
@@ -126,10 +139,19 @@ export function AutocompleteInput({ options, onSelection, value, onChange, ...pr
                 onKeyDown={handleKeyDown}
                 onFocus={() => setIsOpen(true)}
                 autoComplete="off"
+                role="combobox"
+                aria-expanded={isOpen && filteredOptions.length > 0}
+                aria-controls={listId}
+                aria-autocomplete="list"
+                aria-activedescendant={
+                    isOpen && selectedIndex >= 0 ? `${listId}-opt-${selectedIndex}` : undefined
+                }
             />
             {isOpen && filteredOptions.length > 0 && typeof document !== 'undefined' && createPortal(
                 <ul
                     ref={dropdownRef}
+                    id={listId}
+                    role="listbox"
                     style={dropdownStyle}
                     className={`bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl overflow-y-auto py-1 animate-in fade-in duration-100 ${openDirection === 'up' ? 'origin-bottom' : 'origin-top'
                         }`}
@@ -137,6 +159,9 @@ export function AutocompleteInput({ options, onSelection, value, onChange, ...pr
                     {filteredOptions.map((opt, idx) => (
                         <li
                             key={opt}
+                            id={`${listId}-opt-${idx}`}
+                            role="option"
+                            aria-selected={idx === selectedIndex}
                             className={`px-3 py-2 text-sm cursor-pointer transition-colors ${idx === selectedIndex
                                 ? 'bg-blue-600 text-white'
                                 : 'text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700'

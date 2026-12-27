@@ -6,6 +6,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { resolveClientSupabaseConfig } from '@/lib/browser-supabase-config';
 import { db } from '@/lib/db';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
+import { useToast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface Page {
     id: string;
@@ -141,6 +143,8 @@ export default function PagesView({ projectId }: PagesViewProps) {
     const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
     const fileInputRef = React.useRef<HTMLInputElement>(null);
     const { currentUser } = useAuth();
+    const { showToast } = useToast();
+    const { confirmAction } = useConfirm();
 
     // Fetch documents
     useEffect(() => {
@@ -167,7 +171,7 @@ export default function PagesView({ projectId }: PagesViewProps) {
             // Setup download/view link
             const supabaseUrl = resolveClientSupabaseConfig()?.url;
             if (!supabaseUrl) {
-                alert('Supabase storage is not configured on this device yet.');
+                showToast({ type: 'error', message: 'Supabase storage is not configured on this device yet.' });
                 return;
             }
             const publicUrl = `${supabaseUrl}/storage/v1/object/public/project-files/${page.filePath}`;
@@ -214,7 +218,11 @@ export default function PagesView({ projectId }: PagesViewProps) {
     };
 
     const handleDelete = async () => {
-        if (selectedPage && confirm('Are you sure you want to delete this page?')) {
+        if (selectedPage && await confirmAction({
+            title: 'Delete page',
+            message: 'Are you sure you want to delete this page?',
+            danger: true,
+        })) {
             await deleteDocument(selectedPage.id);
             setPages(pages.filter(p => p.id !== selectedPage.id));
             setSelectedPage(null);
@@ -232,7 +240,11 @@ export default function PagesView({ projectId }: PagesViewProps) {
     const handleDeleteFromList = async (e: React.MouseEvent, pageId: string) => {
         e.stopPropagation();
         setMenuOpenId(null);
-        if (confirm('Are you sure you want to delete this document?')) {
+        if (await confirmAction({
+            title: 'Delete document',
+            message: 'Are you sure you want to delete this document?',
+            danger: true,
+        })) {
             await deleteDocument(pageId);
             setPages(pages.filter(p => p.id !== pageId));
         }
@@ -284,7 +296,7 @@ export default function PagesView({ projectId }: PagesViewProps) {
                     // handlePageClick(newDoc); // Don't auto open to keep flow simple
                 }
             } catch (err) {
-                alert('Failed to create page');
+                showToast({ type: 'error', message: 'Failed to create page' });
             }
         }
     };
@@ -310,11 +322,11 @@ export default function PagesView({ projectId }: PagesViewProps) {
                 setPages([newDoc, ...pages]);
             } else {
                 const err = await res.json();
-                alert(err.error || 'Upload failed');
+                showToast({ type: 'error', message: err.error || 'Upload failed' });
             }
         } catch (error) {
             console.error(error);
-            alert('Upload error');
+            showToast({ type: 'error', message: 'Upload error' });
         } finally {
             setUploading(false);
             if (fileInputRef.current) fileInputRef.current.value = '';

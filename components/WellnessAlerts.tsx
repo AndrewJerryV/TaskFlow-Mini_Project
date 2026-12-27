@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { Task, User } from '@/types';
 import { AlertCircle, Brain, Coffee, Heart, Sparkles, TrendingDown, Check, Loader2, UserPlus, ArrowRightLeft, Inbox, ChevronDown, ChevronUp } from 'lucide-react';
 import { Modal } from './ui/Modal';
@@ -11,6 +12,7 @@ import { apiFetch } from '@/lib/api/fetchWithSupabase';
 interface WellnessAlertsProps {
   tasks: Task[];
   users: User[];
+  onWorkloadChanged?: () => void;
 }
 
 interface SwapOption {
@@ -21,8 +23,9 @@ interface SwapOption {
   matchingSkills: string[];
 }
 
-export function WellnessAlerts({ tasks, users }: WellnessAlertsProps) {
+export function WellnessAlerts({ tasks, users, onWorkloadChanged }: WellnessAlertsProps) {
   const { currentUser } = useAuth();
+  const router = useRouter();
   const canRebalance = currentUser?.role === 'Admin' || currentUser?.role === 'Manager';
   const [isSuggesting, setIsSuggesting] = useState<string | null>(null);
   const [reassigningUser, setReassigningUser] = useState<User | null>(null);
@@ -198,7 +201,11 @@ export function WellnessAlerts({ tasks, users }: WellnessAlertsProps) {
       });
 
       setReassigningUser(null);
-      window.location.reload();
+      if (onWorkloadChanged) {
+        onWorkloadChanged();
+      } else {
+        router.refresh();
+      }
     } catch (error) {
       console.error('Swap failed', error);
       setActionError(error instanceof Error ? error.message : 'Failed to complete workload rebalance.');
@@ -227,7 +234,11 @@ export function WellnessAlerts({ tasks, users }: WellnessAlertsProps) {
       });
 
       setReassigningUser(null);
-      window.location.reload();
+      if (onWorkloadChanged) {
+        onWorkloadChanged();
+      } else {
+        router.refresh();
+      }
     } catch (error) {
       console.error('Move to pending failed', error);
       setActionError(error instanceof Error ? error.message : 'Failed to move task to pending.');

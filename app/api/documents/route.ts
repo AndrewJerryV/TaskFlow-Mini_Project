@@ -1,8 +1,11 @@
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 
 export async function GET(request: NextRequest) {
+    const auth = await authenticateRequest(request);
+    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const searchParams = request.nextUrl.searchParams;
     const projectId = searchParams.get('projectId');
 
@@ -11,7 +14,7 @@ export async function GET(request: NextRequest) {
     }
 
     try {
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { data, error } = await supabase
             .from('documents')
             .select('*')
@@ -20,7 +23,7 @@ export async function GET(request: NextRequest) {
 
         if (error) {
             console.error('Error fetching documents:', error);
-            return NextResponse.json([], { status: 200 });
+            return NextResponse.json({ error: 'Failed to fetch documents' }, { status: 500 });
         }
 
         // Map to public shape similar to db.toDocument
@@ -47,24 +50,24 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const formData = await request.formData();
         const type = formData.get('type') as string;
         const projectId = formData.get('projectId') as string;
-        const userId = formData.get('userId') as string;
 
-        if (!projectId || !userId) {
+        if (!projectId) {
             return NextResponse.json({ error: 'Missing metadata' }, { status: 400 });
         }
 
-        const supabase = getSupabaseForRequest(request);        if (type === 'file') {
+        const supabase = auth.supabase;        if (type === 'file') {
             const file = formData.get('file') as File;
             if (!file) {
                 return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
             }
 
             // Upload to Supabase Storage using per-request or server config
-            const supabase = getSupabaseForRequest(request);
-
             const fileExt = file.name.split('.').pop();
             const fileName = `${projectId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
             const { data: uploadData, error: uploadError } = await supabase.storage
@@ -87,7 +90,7 @@ export async function POST(request: NextRequest) {
                     file_path: uploadData.path,
                     file_type: file.type,
                     size: file.size,
-                    created_by: userId,
+                    created_by: auth.userId,
                     created_at: new Date().toISOString(),
                     updated_at: new Date().toISOString()
                 })
@@ -127,7 +130,7 @@ export async function POST(request: NextRequest) {
                     title,
                     type: 'page',
                     content,
-                    created_by: userId,
+                    created_by: auth.userId,
                     created_at: new Date().toISOString(),
                     updated_at: new Date().toISOString()
                 })

@@ -1,7 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { getSupabaseAdmin } from './supabase-admin';
 
 type ReqLike = { headers?: { get: (name: string) => string | null } } | { headers?: Headers } | undefined;
+
+export interface TenantConfig {
+  url: string;
+  anonKey: string;
+}
 
 function getHeader(req: ReqLike, name: string): string | null {
   if (!req || !req.headers) return null;
@@ -28,37 +32,78 @@ function getCookie(req: ReqLike, name: string): string | null {
   return null;
 }
 
+function isAllowedSupabaseUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    const isLocal =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host.endsWith('.localhost');
+    // Only https for remote hosts; plain http allowed for local dev only
+    if (parsed.protocol === 'http:' && !isLocal) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the Supabase project a request belongs to ("bring your own Supabase").
+ * Order: per-request headers (sent by apiFetch) -> cookies -> environment.
+ * Client-supplied URLs are strictly validated to prevent SSRF.
+ */
+export function resolveTenantConfig(req?: ReqLike): TenantConfig | null {
+  const candidates: Array<{ url: string | null; key: string | null }> = [
+    {
+      url: getHeader(req, 'x-supabase-url'),
+      key: getHeader(req, 'x-supabase-anon-key'),
+    },
+    {
+      url: getCookie(req, 'sb_url'),
+      key: getCookie(req, 'sb_anon_key'),
+    },
+    {
+      url: process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || null,
+      key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || null,
+    },
+  ];
+
+  for (const candidate of candidates) {
+    const url = candidate.url?.trim();
+    const key = candidate.key?.trim();
+    if (!url || !key) continue;
+    if (!isAllowedSupabaseUrl(url)) continue;
+    return { url, anonKey: key };
+  }
+
+  return null;
+}
+
+function createTenantClient(config: TenantConfig): SupabaseClient {
+  return createClient(config.url, config.anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
+/**
+ * Returns an anon-key client for the request's tenant project.
+ * NOTE: this client carries NO user identity. Use authenticateRequest()
+ * (lib/server-auth.ts) for anything that needs identity or authorization.
+ * Never fall back to the service-role key here: silent privilege escalation.
+ */
 export function getSupabaseForRequest(req?: ReqLike): SupabaseClient {
-  // Tenant-supplied keys always win so each user is served by their own
-  // Supabase project (bring-your-own-Supabase). Never let a global admin key
-  // override per-request tenant credentials.
-
-  // Look for per-request headers supplied by client vault (via apiFetch)
-  const headerUrl = getHeader(req, 'x-supabase-url') || getHeader(req, 'x-supabase-url'.toLowerCase());
-  const headerAnon = getHeader(req, 'x-supabase-anon-key') || getHeader(req, 'x-supabase-anon-key'.toLowerCase());
-
-  if (headerUrl && headerAnon) {
-    return createClient(headerUrl, headerAnon);
+  const config = resolveTenantConfig(req);
+  if (!config) {
+    throw new Error(
+      'Missing SUPABASE configuration on server. Provide NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY or send tenant keys in request headers.'
+    );
   }
-
-  // Fallback to cookies set by the browser vault (for direct requests without apiFetch)
-  const cookieUrl = getCookie(req, 'sb_url');
-  const cookieAnon = getCookie(req, 'sb_anon_key');
-  if (cookieUrl && cookieAnon) {
-    return createClient(cookieUrl, cookieAnon);
-  }
-
-  // Fallback to environment public keys if present
-  const envUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
-  const envAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (envUrl && envAnon) {
-    return createClient(envUrl, envAnon);
-  }
-
-  // Last resort: admin client for the deployer's own default project
-  if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return getSupabaseAdmin();
-  }
-
-  throw new Error('Missing SUPABASE configuration on server. Provide SUPABASE_SERVICE_ROLE_KEY or send anon keys in request headers.');
+  return createTenantClient(config);
 }

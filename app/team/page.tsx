@@ -4,13 +4,14 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSearchParams } from 'next/navigation';
 import { UserStatsCard } from '@/components/UserStatsCard';
-import { ShieldAlert, Plus } from 'lucide-react';
+import { ShieldAlert, Plus, UsersRound } from 'lucide-react';
 import { UserHistoryModal } from '@/components/UserHistoryModal';
 import { AddUserDialog } from '@/components/forms/AddUserDialog';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
 import { User } from '@/types';
 import { EditSkillsDialog } from '@/components/forms/EditSkillsDialog';
 import { WellnessAlerts } from '@/components/WellnessAlerts';
+import { SkeletonCard } from '@/components/ui/Skeleton';
 
 export default function TeamPage() {
     const { currentUser } = useAuth();
@@ -63,7 +64,15 @@ export default function TeamPage() {
     }, [searchParams, teamData]);
 
     if (loading) {
-        return <div className="p-8 text-center text-gray-500">Loading team data...</div>;
+        return (
+            <div className="p-8 mx-auto">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {Array.from({ length: 4 }).map((_, i) => (
+                        <SkeletonCard key={i} className="h-48" />
+                    ))}
+                </div>
+            </div>
+        );
     }
 
     if (!currentUser || (currentUser.role !== 'Admin' && currentUser.role !== 'Manager')) {
@@ -98,7 +107,7 @@ export default function TeamPage() {
 
             {(currentUser?.role === 'Admin' || currentUser?.role === 'Manager') && (
                 <div className="mb-8">
-                    <WellnessAlerts tasks={tasks} users={teamData} />
+                    <WellnessAlerts tasks={tasks} users={teamData} onWorkloadChanged={fetchTeamData} />
                 </div>
             )}
 
@@ -117,8 +126,12 @@ export default function TeamPage() {
             </div>
 
             {teamData.length === 0 && (
-                <div className="text-center py-12 text-gray-400 italic">
-                    No team members found.
+                <div className="flex flex-col items-center justify-center py-12 text-center">
+                    <div className="w-14 h-14 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-4">
+                        <UsersRound size={26} className="text-gray-400 dark:text-gray-500" />
+                    </div>
+                    <h3 className="text-base font-semibold text-gray-700 dark:text-gray-200">No team members found</h3>
+                    <p className="mt-1 text-sm text-gray-400 dark:text-gray-500">Add your first teammate to start tracking workload and wellness.</p>
                 </div>
             )}
 

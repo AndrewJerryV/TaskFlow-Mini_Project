@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Bell, CheckCircle2, MessageSquare, ArrowRightLeft, FileText, Sparkles, Check, BellOff } from 'lucide-react';
 import { Notification } from '@/types';
 import { useAuth } from '@/contexts/AuthContext';
@@ -10,6 +10,7 @@ import { getSupabase } from '@/lib/supabase';
 import { isDemoMode } from '@/lib/demo-db';
 import { RealtimePostgresInsertPayload } from '@supabase/supabase-js';
 import { db } from '@/lib/db';
+import { getNotificationPrefs } from '@/lib/notification-prefs';
 
 const NOTIFICATION_CONFIG: Record<string, {
     icon: React.ElementType;
@@ -196,6 +197,25 @@ export function NotificationBell() {
 
     const config = (type: string) => NOTIFICATION_CONFIG[type] || NOTIFICATION_CONFIG.general;
 
+    // Filter notifications through the user's local notification preferences.
+    // Recomputed whenever the list changes or the dropdown opens, so realtime
+    // additions keep flowing in and toggles take effect at display time.
+    const visibleNotifications = useMemo(() => {
+        if (!currentUser) return notifications;
+        const prefs = getNotificationPrefs(currentUser.id);
+        return notifications.filter((n) => {
+            if (n.type === 'task_assigned') return prefs.taskAssignments;
+            if (['task_status_changed', 'new_form', 'general'].includes(n.type)) return prefs.projectUpdates;
+            return true;
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [notifications, currentUser, isOpen]);
+
+    const visibleUnreadCount = useMemo(
+        () => visibleNotifications.filter((n) => !n.isRead).length,
+        [visibleNotifications],
+    );
+
     return (
         <div className="relative" ref={dropdownRef}>
             {/* Bell Button */}
@@ -211,9 +231,9 @@ export function NotificationBell() {
                 aria-label="Notifications"
             >
                 <Bell size={19} className="text-gray-500 dark:text-gray-400 transition-colors" />
-                {unreadCount > 0 && (
+                {visibleUnreadCount > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-r from-red-500 to-rose-600 text-[10px] font-bold text-white shadow-lg shadow-red-500/30 ring-2 ring-white dark:ring-gray-900 animate-[popIn_0.3s_ease-out]">
-                        {unreadCount > 99 ? '99+' : unreadCount}
+                        {visibleUnreadCount > 99 ? '99+' : visibleUnreadCount}
                     </span>
                 )}
             </button>
@@ -229,7 +249,7 @@ export function NotificationBell() {
                             </h3>
                             {unreadCount > 0 && (
                                 <span className="flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                                    {unreadCount}
+                                    {visibleUnreadCount}
                                 </span>
                             )}
                         </div>
@@ -247,7 +267,7 @@ export function NotificationBell() {
 
                     {/* Notification List */}
                     <div className="max-h-[420px] overflow-y-auto overscroll-contain">
-                        {notifications.length === 0 ? (
+                        {visibleNotifications.length === 0 ? (
                             <div className="py-14 px-6 flex flex-col items-center justify-center">
                                 <div className="w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-4">
                                     <BellOff size={24} className="text-gray-300 dark:text-gray-600" />
@@ -257,21 +277,22 @@ export function NotificationBell() {
                             </div>
                         ) : (
                             <div>
-                                {notifications.map((notification, index) => {
+                                {visibleNotifications.map((notification, index) => {
                                     const cfg = config(notification.type);
                                     const Icon = cfg.icon;
                                     return (
-                                        <div
+                                        <button
+                                            type="button"
                                             key={notification.id}
                                             onClick={() => handleNotificationClick(notification)}
-                                            className={`
+                                            className={`w-full text-left
                                                 group relative flex gap-3.5 px-5 py-3.5 cursor-pointer transition-all duration-200
                                                 hover:bg-gray-50 dark:hover:bg-white/[0.03]
                                                 ${!notification.isRead
                                                     ? 'bg-blue-50/40 dark:bg-blue-500/[0.04]'
                                                     : ''
                                                 }
-                                                ${index !== notifications.length - 1 ? 'border-b border-gray-100/80 dark:border-gray-800/60' : ''}
+                                                ${index !== visibleNotifications.length - 1 ? 'border-b border-gray-100/80 dark:border-gray-800/60' : ''}
                                             `}
                                         >
                                             {/* Unread indicator line */}
@@ -312,7 +333,7 @@ export function NotificationBell() {
                                                     {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
                                                 </p>
                                             </div>
-                                        </div>
+                                        </button>
                                     );
                                 })}
                             </div>
@@ -320,10 +341,10 @@ export function NotificationBell() {
                     </div>
 
                     {/* Footer */}
-                    {notifications.length > 0 && (
+                    {visibleNotifications.length > 0 && (
                         <div className="px-5 py-3 border-t border-gray-100 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900/50">
                             <p className="text-[11px] text-gray-400 dark:text-gray-600 text-center font-medium">
-                                Showing {notifications.length} notification{notifications.length !== 1 ? 's' : ''}
+                                Showing {visibleNotifications.length} notification{visibleNotifications.length !== 1 ? 's' : ''}
                             </p>
                         </div>
                     )}

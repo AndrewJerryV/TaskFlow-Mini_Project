@@ -8,6 +8,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { User } from '@/types';
 import { fetchGithubRepoDetailsFromClient, getClientGithubToken } from '@/lib/client-integrations';
 import { db } from '@/lib/db';
+import { useToast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 interface CodeViewProps {
     projectId: string;
@@ -257,6 +259,8 @@ export default function CodeView({ projectId }: CodeViewProps) {
     const [loading, setLoading] = useState(true);
     
     const { currentUser } = useAuth();
+    const { showToast } = useToast();
+    const { confirmAction } = useConfirm();
 
     // Load repos from the database via API
     useEffect(() => {
@@ -321,7 +325,11 @@ export default function CodeView({ projectId }: CodeViewProps) {
     };
 
     const handleDeleteRepo = async (repoId: string) => {
-        if (!confirm('Remove this repository?')) return;
+        if (!(await confirmAction({
+            title: 'Remove repository',
+            message: 'Remove this repository?',
+            danger: true,
+        }))) return;
         try {
             const success = await db.deleteRepoLink(repoId);
             if (success) {
@@ -340,7 +348,7 @@ export default function CodeView({ projectId }: CodeViewProps) {
             setCopiedId(repoId);
             setTimeout(() => setCopiedId(null), 2000);
         } catch {
-            prompt('Copy this link:', url);
+            showToast({ type: 'error', message: 'Failed to copy link' });
         }
     };
 

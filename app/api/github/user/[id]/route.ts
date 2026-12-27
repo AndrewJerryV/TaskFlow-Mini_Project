@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
+
+const REPO_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,100}$/;
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     const { id: userId } = await params;
 
+    const auth = await authenticateRequest(request);
+    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    // Email is only ever exposed for the caller's own record or managers/admins;
+    // this endpoint's response contains only aggregate counts (never email).
     if (!userId) return NextResponse.json({ error: 'userId is required' }, { status: 400 });
 
-    const supabase = getSupabaseForRequest(request);
+    const supabase = auth.supabase;
 
     const { data: user, error: userError } = await supabase
         .from('users')
@@ -63,6 +70,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const fetchPromises = uniqueRepos.map(async (repo) => {
         try {
+            // owner/repo are interpolated into the GraphQL query string below;
+            // skip any repo link whose values could break out of it.
+            if (!REPO_NAME_PATTERN.test(repo.owner) || !REPO_NAME_PATTERN.test(repo.repo)) return;
+
             const query = `
                 query {
                     repository(owner: "${repo.owner}", name: "${repo.repo}") {

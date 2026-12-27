@@ -1,23 +1,22 @@
 import { Task } from '@/types';
 import { NextResponse } from 'next/server';
 import { sendTaskAssigned, sendTaskSwapped } from '@/lib/email';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isManagerOrAbove } from '@/lib/server-auth';
 import { getSiteUrl } from '@/lib/site-url';
 
 export async function GET(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const projectId = searchParams.get('projectId');
-        const userId = searchParams.get('userId'); // Needed for visibility checks
+        const userId = auth.userId;
 
-        if (!userId) return NextResponse.json({ error: 'User ID is required' }, { status: 401 });
-
-        const supabase = getSupabaseForRequest(request);
-        const { data: userData, error: userErr } = await supabase.from('users').select('id, name, role, email').eq('id', userId).maybeSingle();
-        if (userErr || !userData) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+        const supabase = auth.supabase;
 
         // Visibility check: If user is not Admin, check project membership
-        if (projectId && userData.role !== 'Admin') {
+        if (projectId && auth.role !== 'Admin') {
             const { data: membership } = await supabase.from('project_members').select('user_id').eq('project_id', projectId).eq('user_id', userId).maybeSingle();
             if (!membership) return NextResponse.json({ error: 'Access denied: You are not a member of this project' }, { status: 403 });
         }
@@ -43,7 +42,7 @@ export async function GET(request: Request) {
         
 
         // RBAC: Members cannot see private tasks they aren't assigned to
-        if (userData.role === 'Member') {
+        if (auth.role === 'Member') {
             tasks = tasks.filter((t: Task) => !t.isPrivate || t.assigneeId === userId);
         }
 
@@ -56,15 +55,14 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
-        const { searchParams } = new URL(request.url);
-        const requestUserId = searchParams.get('userId') || body.userId;
+        const requestUserId = auth.userId;
 
-        if (!requestUserId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-        const supabase = getSupabaseForRequest(request);
-        const { data: requestUserData } = await supabase.from('users').select('id, name, role, email').eq('id', requestUserId).maybeSingle();
-        if (!requestUserData) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+        const supabase = auth.supabase;
+        const requestUserData = { id: auth.userId, name: auth.name, role: auth.role, email: auth.email };
 
         if (!body.title || !body.projectId) {
             return NextResponse.json({ error: 'Title and Project ID are required' }, { status: 400 });
@@ -160,19 +158,26 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
-        const { id, userId, ...updates } = body;
+        const { id } = body;
+        const userId = auth.userId;
+
+        // Whitelist allowed update fields (camelCase from client)
+        const allowedFields = ['title', 'description', 'status', 'priority', 'assigneeId', 'dueDate', 'startDate', 'tags', 'dependencies', 'isPrivate'];
+        const updates: Record<string, any> = {};
+        for (const field of allowedFields) {
+            if (field in body) updates[field] = body[field];
+        }
 
         if (!id) {
             return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
         }
-        if (!userId) {
-            return NextResponse.json({ error: 'User ID is required' }, { status: 401 });
-        }
 
-        const supabase2 = getSupabaseForRequest(request);
-        const { data: requestUser } = await supabase2.from('users').select('id, role, name').eq('id', userId).maybeSingle();
-        if (!requestUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+        const supabase2 = auth.supabase;
+        const requestUser = { id: auth.userId, role: auth.role, name: auth.name };
 
         const { data: existingTaskRaw } = await supabase2.from('tasks').select('*').eq('id', id).maybeSingle();
         if (!existingTaskRaw) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
@@ -224,7 +229,27 @@ export async function PATCH(request: Request) {
             }
         }
 
-        const { data: updatedTask } = await supabase2.from('tasks').update({ ...updates, updated_at: new Date().toISOString() }).eq('id', id).select().maybeSingle();
+        // Map whitelisted camelCase fields to snake_case DB columns
+        const columnMap: Record<string, string> = {
+            title: 'title',
+            description: 'description',
+            status: 'status',
+            priority: 'priority',
+            assigneeId: 'assignee_id',
+            dueDate: 'due_date',
+            startDate: 'start_date',
+            tags: 'tags',
+            dependencies: 'dependencies',
+            isPrivate: 'is_private'
+        };
+        const dbUpdate: Record<string, any> = {};
+        for (const [field, value] of Object.entries(updates)) {
+            const column = columnMap[field];
+            if (column) dbUpdate[column] = value;
+        }
+        dbUpdate.updated_at = new Date().toISOString();
+
+        const { data: updatedTask } = await supabase2.from('tasks').update(dbUpdate).eq('id', id).select().maybeSingle();
 
         if (!updatedTask) {
             return NextResponse.json({ error: 'Failed to update task' }, { status: 500 });
@@ -265,7 +290,7 @@ export async function PATCH(request: Request) {
                     ).catch(e => console.error('Task assigned email error:', e));
                 }
                 // If this is a swap, also notify the previous assignee
-                if (updates.isSwap && existingTask.assigneeId) {
+                if (body.isSwap && existingTask.assigneeId) {
                         const { data: prevAssigneeUser } = await supabase2.from('users').select('*').eq('id', existingTask.assigneeId).maybeSingle();
                         if (prevAssigneeUser?.email) {
                         sendTaskSwapped(
@@ -329,18 +354,21 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const id = searchParams.get('id');
-        const userId = searchParams.get('userId');
 
-        if (!id || !userId) {
-            return NextResponse.json({ error: 'Task ID and User ID are required' }, { status: 400 });
+        if (!id) {
+            return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
         }
 
-        const supabase3 = getSupabaseForRequest(request);
-        const { data: requestUser3 } = await supabase3.from('users').select('id, role').eq('id', userId).maybeSingle();
-        if (!requestUser3 || requestUser3.role === 'Member') return NextResponse.json({ error: 'Only Admins and Managers can delete tasks' }, { status: 403 });
+        if (!isManagerOrAbove(auth)) {
+            return NextResponse.json({ error: 'Only Admins and Managers can delete tasks' }, { status: 403 });
+        }
 
+        const supabase3 = auth.supabase;
         const { error: delErr } = await supabase3.from('tasks').delete().eq('id', id);
         if (delErr) return NextResponse.json({ error: 'Task not found' }, { status: 404 });
 

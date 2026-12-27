@@ -1888,10 +1888,19 @@ class Database {
 const realDb = new Database();
 export const db = new Proxy(realDb, {
     get(target, prop, receiver) {
-        if (isDemoMode()) {
+        if (isDemoMode() && typeof prop === 'string') {
             const demoDb = getDemoDb();
             if (prop in demoDb) {
                 return Reflect.get(demoDb, prop, demoDb);
+            }
+            // Fail loudly instead of silently hitting the REAL database while
+            // the user believes they are in a sandboxed demo.
+            const realValue = (target as any)[prop];
+            if (typeof realValue === 'function') {
+                throw new Error(
+                    `[DemoMode] db.${prop}() is not implemented in demo mode. ` +
+                    `Add it to DemoDatabase (lib/demo-db.ts) so demo traffic never reaches the real database.`
+                );
             }
         }
         return Reflect.get(target, prop, receiver);

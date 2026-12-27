@@ -33,8 +33,9 @@ import {
   type DeviceEnvValues,
 } from '@/lib/device-env-vault';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
-import { savePendingFirstAdminSetup, type FirstAdminProvider } from '@/lib/first-admin-setup';
 import { resetSupabaseClient } from '@/lib/supabase';
+
+type FirstAdminProvider = 'email' | 'google' | 'github';
 
 type StepStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -306,14 +307,6 @@ export default function SetupPage() {
     }
   };
 
-  const savePendingAdmin = () => {
-    savePendingFirstAdminSetup({
-      provider: adminProvider,
-      email: adminEmail,
-      name: adminName,
-    });
-  };
-
   const handleCreateAdmin = async () => {
     if (!saved && status !== 'success') {
       setAdminStatus('error');
@@ -345,7 +338,6 @@ export default function SetupPage() {
     try {
       const { getSupabase } = await import('@/lib/supabase');
       const supabase = getSupabase();
-      savePendingAdmin();
 
       if (adminProvider === 'email') {
         const createAdminResponse = await apiFetch('/api/setup/create-admin', {

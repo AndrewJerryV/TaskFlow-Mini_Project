@@ -1,16 +1,24 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isManagerOrAbove } from '@/lib/server-auth';
 
 export async function GET(
     request: Request,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { id } = await params;
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { data: task } = await supabase.from('tasks').select('*').eq('id', id).maybeSingle();
 
         if (!task) {
+            return NextResponse.json({ error: 'Task not found' }, { status: 404 });
+        }
+
+        // RBAC: Members cannot see private tasks they aren't assigned to
+        if (auth.role === 'Member' && task.is_private && task.assignee_id !== auth.userId) {
             return NextResponse.json({ error: 'Task not found' }, { status: 404 });
         }
 
@@ -29,10 +37,15 @@ export async function DELETE(
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+        if (!isManagerOrAbove(auth)) {
+            return NextResponse.json({ error: 'Only Admins and Managers can delete tasks' }, { status: 403 });
+        }
+
         const { id } = await params;
-        const { searchParams } = new URL(request.url);
-        const userId = searchParams.get('userId') || 'system';
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
 
         const { error } = await supabase.from('tasks').delete().eq('id', id);
         const success = !error;

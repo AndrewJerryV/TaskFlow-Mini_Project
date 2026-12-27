@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isAdmin } from '@/lib/server-auth';
 
 export async function PATCH(
     request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { id } = await params;
+        if (id !== auth.userId && !isAdmin(auth)) {
+            return NextResponse.json({ error: 'You can only update your own settings' }, { status: 403 });
+        }
+
         const body = await request.json();
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { data: dbUser, error } = await supabase
             .from('users')
             .update({

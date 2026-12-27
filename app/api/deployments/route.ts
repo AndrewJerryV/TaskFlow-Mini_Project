@@ -1,14 +1,17 @@
 import { Deployment } from '@/types';
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 
 export async function GET(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const projectId = searchParams.get('projectId');
         const taskId = searchParams.get('taskId');
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         if (taskId) {
             const { data } = await supabase.from('deployments').select('*').eq('task_id', taskId);
             return NextResponse.json(data || []);
@@ -22,28 +25,25 @@ export async function GET(request: Request) {
         return NextResponse.json(data || []);
     } catch (error) {
         console.error('Error fetching deployments:', error);
-        return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to fetch deployments' }, { status: 500 });
+        return NextResponse.json({ error: 'Failed to fetch deployments' }, { status: 500 });
     }
 }
 
 export async function POST(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
-        const { searchParams } = new URL(request.url);
-        const requestUserId = searchParams.get('userId') || body.userId;
-
-        if (!requestUserId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-        const supabase2 = getSupabaseForRequest(request);
-        const { data: requestUser } = await supabase2.from('users').select('id, role').eq('id', requestUserId).maybeSingle();
-        if (!requestUser) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
         // Only Admins and Managers can create deployments
-        if (requestUser.role === 'Member') return NextResponse.json({ error: 'Only Admins and Managers can create deployments' }, { status: 403 });
+        if (auth.role === 'Member') return NextResponse.json({ error: 'Only Admins and Managers can create deployments' }, { status: 403 });
 
         if (!body.version || !body.environment || !body.status || !body.projectId) {
             return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
         }
+
+        const supabase2 = auth.supabase;
 
         const newDeployment: Deployment = {
             id: crypto.randomUUID(),
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
             environment: body.environment,
             status: body.status,
             releaseNotes: body.releaseNotes || '',
-            createdBy: requestUserId as string,
+            createdBy: auth.userId,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
         };
@@ -83,6 +83,6 @@ export async function POST(request: Request) {
         return NextResponse.json(newDeployment);
     } catch (error) {
         console.error('Error creating deployment:', error);
-        return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to create deployment' }, { status: 500 });
+        return NextResponse.json({ error: 'Failed to create deployment' }, { status: 500 });
     }
 }

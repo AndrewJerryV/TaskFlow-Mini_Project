@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Form } from '@/types';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isManagerOrAbove } from '@/lib/server-auth';
 
 function sanitizeForm(row: Record<string, unknown>): Record<string, unknown> {
     return {
@@ -21,6 +21,9 @@ const getErrorMessage = (error: unknown) =>
 
 // GET /api/forms?projectId=...
 export async function GET(request: NextRequest) {
+    const auth = await authenticateRequest(request);
+    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const searchParams = request.nextUrl.searchParams;
     const projectId = searchParams.get('projectId');
 
@@ -28,7 +31,7 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'projectId is required' }, { status: 400 });
     }
 
-    const supabase = getSupabaseForRequest(request);
+    const supabase = auth.supabase;
     const { data: forms } = await supabase.from('forms').select('*').eq('project_id', projectId).order('created_at', { ascending: false });
     return NextResponse.json((forms || []).map(sanitizeForm));
 }
@@ -36,6 +39,9 @@ export async function GET(request: NextRequest) {
 // POST /api/forms - Create a new form
 export async function POST(request: NextRequest) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
 
         const form: Form = {
@@ -45,12 +51,12 @@ export async function POST(request: NextRequest) {
             description: body.description || '',
             fields: body.fields || [],
             status: body.status || 'draft',
-            createdBy: body.createdBy,
+            createdBy: auth.userId,
             createdAt: body.createdAt || new Date().toISOString(),
             updatedAt: body.updatedAt || new Date().toISOString(),
         };
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { error: insertErr } = await supabase.from('forms').insert({
             id: form.id,
             project_id: form.projectId,
@@ -99,15 +105,31 @@ export async function POST(request: NextRequest) {
 // PATCH /api/forms - Update a form
 export async function PATCH(request: NextRequest) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
-        const { id, ...updates } = body;
+        const { id } = body;
 
         if (!id) {
             return NextResponse.json({ error: 'Form id is required' }, { status: 400 });
         }
 
-        const supabase2 = getSupabaseForRequest(request);
-        const { data: updatedForm, error: updateErr } = await supabase2.from('forms').update({ ...updates, updated_at: new Date().toISOString() }).eq('id', id).select().maybeSingle();
+        const supabase2 = auth.supabase;
+        const { data: existing } = await supabase2.from('forms').select('created_by').eq('id', id).maybeSingle();
+        if (!existing) return NextResponse.json({ error: 'Form not found' }, { status: 404 });
+        if (existing.created_by !== auth.userId && !isManagerOrAbove(auth)) {
+            return NextResponse.json({ error: 'Only the form creator or a Manager can update this form' }, { status: 403 });
+        }
+
+        // Whitelist updatable fields to prevent mass assignment
+        const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (body.title !== undefined) updates.title = body.title;
+        if (body.description !== undefined) updates.description = body.description;
+        if (body.status !== undefined) updates.status = body.status;
+        if (body.fields !== undefined) updates.fields = body.fields;
+
+        const { data: updatedForm, error: updateErr } = await supabase2.from('forms').update(updates).eq('id', id).select().maybeSingle();
         if (updateErr || !updatedForm) return NextResponse.json({ error: 'Form not found' }, { status: 404 });
         return NextResponse.json(sanitizeForm(updatedForm));
     } catch (error) {
@@ -118,6 +140,9 @@ export async function PATCH(request: NextRequest) {
 
 // DELETE /api/forms?id=...
 export async function DELETE(request: NextRequest) {
+    const auth = await authenticateRequest(request);
+    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const searchParams = request.nextUrl.searchParams;
     const id = searchParams.get('id');
 
@@ -125,7 +150,13 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json({ error: 'Form id is required' }, { status: 400 });
     }
 
-    const supabase3 = getSupabaseForRequest(request);
+    const supabase3 = auth.supabase;
+    const { data: existing } = await supabase3.from('forms').select('created_by').eq('id', id).maybeSingle();
+    if (!existing) return NextResponse.json({ error: 'Form not found' }, { status: 404 });
+    if (existing.created_by !== auth.userId && !isManagerOrAbove(auth)) {
+        return NextResponse.json({ error: 'Only the form creator or a Manager can delete this form' }, { status: 403 });
+    }
+
     const { error: deleteErr } = await supabase3.from('forms').delete().eq('id', id);
     if (deleteErr) return NextResponse.json({ error: 'Failed to delete form' }, { status: 500 });
     return NextResponse.json({ success: true });

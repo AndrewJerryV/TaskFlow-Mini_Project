@@ -2,6 +2,8 @@ import './globals.css';
 import { Poppins } from 'next/font/google';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { ToastProvider } from '@/components/ui/Toast';
+import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 import { AuthenticatedLayout } from '@/components/AuthenticatedLayout';
 import { SupabaseGuard } from '@/components/SupabaseGuard';
 import OllamaChatBubble from '@/components/OllamaChatBubble';
@@ -28,12 +30,16 @@ export default function RootLayout({
       <body suppressHydrationWarning className={`${poppins.variable} font-sans bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors`}>
         <SupabaseGuard>
           <ThemeProvider>
-            <AuthProvider>
-              <AuthenticatedLayout>
-                {children}
-              </AuthenticatedLayout>
-              <OllamaChatBubble />
-            </AuthProvider>
+            <ToastProvider>
+              <ConfirmProvider>
+                <AuthProvider>
+                  <AuthenticatedLayout>
+                    {children}
+                  </AuthenticatedLayout>
+                  <OllamaChatBubble />
+                </AuthProvider>
+              </ConfirmProvider>
+            </ToastProvider>
           </ThemeProvider>
         </SupabaseGuard>
       </body>

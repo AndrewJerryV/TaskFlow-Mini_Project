@@ -1,25 +1,11 @@
 import { NextResponse } from 'next/server';
-
-function getProjectRef(supabaseUrl: string) {
-  try {
-    const host = new URL(supabaseUrl).hostname;
-    const [ref, ...rest] = host.split('.');
-    if (!ref || rest.join('.') !== 'supabase.co') {
-      return null;
-    }
-    return ref;
-  } catch {
-    return null;
-  }
-}
-
-function escapeSqlLiteral(value: string) {
-  return value.replaceAll("'", "''");
-}
-
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Unknown setup error';
-}
+import {
+  guardSetupRequest,
+  sanitizeSqlLiteral,
+  assertValidUuid,
+  getErrorMessage,
+  runManagementQuery,
+} from '@/lib/setup-guard';
 
 export async function POST(request: Request) {
   try {
@@ -28,32 +14,46 @@ export async function POST(request: Request) {
       accessToken?: string;
       userId?: string;
       email?: string;
+      setupSecret?: string;
     };
 
-    const supabaseUrl = body.supabaseUrl?.trim();
-    const accessToken = body.accessToken?.trim();
-    const userId = body.userId?.trim();
-    const email = body.email?.trim().toLowerCase();
-    const projectRef = supabaseUrl ? getProjectRef(supabaseUrl) : null;
+    const guard = guardSetupRequest(request, body);
+    if (!guard.ok) return guard.response;
 
-    if (!supabaseUrl || !projectRef) {
+    const userId = body.userId?.trim() ?? '';
+    const email = body.email?.trim().toLowerCase() ?? '';
+
+    let safeUserId: string;
+    let safeEmail: string;
+    try {
+      safeUserId = assertValidUuid(userId);
+      safeEmail = sanitizeSqlLiteral(email, 254);
+    } catch (err) {
       return NextResponse.json(
-        { ok: false, error: 'Enter a valid Supabase project URL.' },
+        { ok: false, error: err instanceof Error ? err.message : 'Invalid input.' },
         { status: 400 }
       );
     }
 
-    if (!accessToken) {
-      return NextResponse.json(
-        { ok: false, error: 'Enter a Supabase access token to confirm the admin email.' },
-        { status: 400 }
-      );
+    // Only allow confirming email for an account that is ALREADY an Admin in
+    // public.users (created by the one-time bootstrap). This prevents using
+    // this endpoint to promote or take over arbitrary accounts.
+    const check = await runManagementQuery(
+      guard.projectRef,
+      guard.accessToken,
+      `select 1 as is_admin from public.users where id = '${safeUserId}'::uuid and lower(email) = '${safeEmail}' and role = 'Admin' limit 1;`,
+      true
+    );
+
+    if (!check.ok) {
+      return NextResponse.json({ ok: false, error: check.message }, { status: check.status });
     }
 
-    if (!userId || !email) {
+    const isAdminRow = Array.isArray(check.result?.result) && check.result.result.length > 0;
+    if (!isAdminRow) {
       return NextResponse.json(
-        { ok: false, error: 'Missing admin user id or email.' },
-        { status: 400 }
+        { ok: false, error: 'No matching admin account found to confirm.' },
+        { status: 403 }
       );
     }
 
@@ -62,31 +62,16 @@ export async function POST(request: Request) {
       set
         email_confirmed_at = coalesce(email_confirmed_at, now()),
         updated_at = now()
-      where id = '${escapeSqlLiteral(userId)}'::uuid
-        and lower(email) = '${escapeSqlLiteral(email)}';
+      where id = '${safeUserId}'::uuid
+        and lower(email) = '${safeEmail}';
     `;
 
-    const response = await fetch(`https://api.supabase.com/v1/projects/${projectRef}/database/query`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        query: sql,
-        read_only: false,
-      }),
-    });
+    const result = await runManagementQuery(guard.projectRef, guard.accessToken, sql, false);
 
-    const result = await response.json().catch(() => null);
-
-    if (!response.ok) {
+    if (!result.ok) {
       return NextResponse.json(
-        {
-          ok: false,
-          error: result?.message || result?.error || 'Supabase could not confirm the admin email.',
-        },
-        { status: response.status }
+        { ok: false, error: result.message || 'Supabase could not confirm the admin email.' },
+        { status: result.status }
       );
     }
 

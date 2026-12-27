@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 import { Task } from '@/types';
 import { batchPriorityCheck, clusterTasksWithEngine } from '@/lib/ml-engine';
 
@@ -296,18 +296,19 @@ async function getTaskOfTheDay(userId: string, supabaseClient: any) {
 
 export async function GET(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const mode = searchParams.get('mode');
         const projectId = searchParams.get('projectId');
-        const userId = searchParams.get('userId');
+        // User context always comes from the verified token.
+        const userId = auth.userId;
         const filterByUserId = searchParams.get('filterByUserId') === 'true';
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
 
         if (mode === 'task-of-the-day') {
-            if (!userId) {
-                return NextResponse.json({ error: 'userId is required' }, { status: 400 });
-            }
             return NextResponse.json(await getTaskOfTheDay(userId, supabase));
         }
 

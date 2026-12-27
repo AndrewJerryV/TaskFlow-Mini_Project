@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Project, Task, Status } from '@/types';
 import { TaskBoard } from '@/components/TaskBoard';
@@ -18,6 +18,8 @@ import FormsView from '@/components/FormsView';
 import CodeView from '@/components/CodeView';
 import { CreateTaskDialog } from '@/components/forms/CreateTaskDialog';
 import { Modal } from '@/components/ui/Modal';
+import { useToast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import VideoRoom from '@/components/VideoRoom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Video, Folder, FileText, BarChart3, Plus, UserPlus, Check, Rocket, Calendar, PieChart } from 'lucide-react';
@@ -50,6 +52,10 @@ export default function ProjectPage() {
     const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
     const [lastSyncTime, setLastSyncTime] = useState(0);
     const { users, currentUser } = useAuth();
+    const { showToast } = useToast();
+    // Pending delayed task deletes, keyed by taskId so rapid repeat deletes stay independent
+    const deleteTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+    const { confirmAction } = useConfirm();
     // ... (rest of the component state and effects remain the same until the return statement)
 
     const searchParams = useSearchParams();
@@ -253,7 +259,7 @@ export default function ProjectPage() {
             setTasks(prev => prev.map(t => t.id == taskId ? updatedTask : t));
         } catch (err: any) {
             console.error("Failed to update task", err);
-            alert(err.message || "Failed to update task");
+            showToast({ type: 'error', message: err.message || "Failed to update task" });
             setTasks(oldTasks); // Revert
         }
     };
@@ -281,12 +287,12 @@ export default function ProjectPage() {
             if (updatedTask.assigneeId && !projectMembers.includes(updatedTask.assigneeId)) {
                 const addedUser = users.find(u => u.id === updatedTask.assigneeId);
                 const userName = addedUser ? addedUser.name : 'The assigned user';
-                alert(`${userName} was automatically added to the project members list!`);
+                showToast({ type: 'success', message: `${userName} was automatically added to the project members list!` });
                 fetchData(true);
             }
         } catch (err: any) {
             console.error("Failed to update task", err);
-            alert(err.message || "Failed to update task");
+            showToast({ type: 'error', message: err.message || "Failed to update task" });
             if (previousTask) {
                 setTasks(prev => prev.map(t => t.id == previousTask.id ? previousTask : t));
             }
@@ -331,36 +337,69 @@ export default function ProjectPage() {
             if (taskData.assigneeId && !projectMembers.includes(taskData.assigneeId)) {
                 const addedUser = users.find(u => u.id === taskData.assigneeId);
                 const userName = addedUser ? addedUser.name : 'The assigned user';
-                alert(`${userName} was automatically added to the project members list!`);
+                showToast({ type: 'success', message: `${userName} was automatically added to the project members list!` });
                 // Trigger a sync of project members
                 fetchData(true);
             }
         } catch (err) {
             console.error(err);
+            showToast({ type: 'error', message: 'Failed to create task' });
             setTasks(previousTasks);
         }
     };
 
-    const handleTaskDelete = async (taskId: string) => {
-        // Optimistic delete
-        const previousTasks = [...tasks];
+    const handleTaskDelete = (taskId: string) => {
+        const taskIndex = tasks.findIndex(t => t.id === taskId);
+        if (taskIndex === -1) return;
+        const taskSnapshot = tasks[taskIndex];
+
+        // Optimistically remove from view immediately
         setTasks(prev => prev.filter(t => t.id !== taskId));
 
-        try {
-            const success = await db.deleteTask(taskId, currentUser?.id || 'system');
+        showToast({
+            type: 'info',
+            message: `"${taskSnapshot.title}" deleted`,
+            duration: 6000,
+            action: {
+                label: 'Undo',
+                onClick: () => {
+                    const timer = deleteTimersRef.current.get(taskId);
+                    if (timer) {
+                        clearTimeout(timer);
+                        deleteTimersRef.current.delete(taskId);
+                    }
+                    setTasks(prev => {
+                        if (prev.some(t => t.id === taskId)) return prev;
+                        const next = [...prev];
+                        next.splice(Math.min(taskIndex, next.length), 0, taskSnapshot);
+                        return next;
+                    });
+                },
+            },
+        });
 
-            if (!success) {
-                throw new Error('Failed to delete task');
-            }
-        } catch (err: any) {
-            console.error("Failed to delete task", err);
-            alert(err.message || "Failed to delete task");
-            setTasks(previousTasks); // Revert
-        }
+        // Schedule the real delete; Undo cancels it
+        const timer = setTimeout(() => {
+            deleteTimersRef.current.delete(taskId);
+            db.deleteTask(taskId, currentUser?.id || 'system')
+                .then(success => {
+                    if (!success) throw new Error('Failed to delete task');
+                })
+                .catch(err => {
+                    console.error('Failed to delete task', err);
+                    showToast({ type: 'error', message: err?.message || 'Failed to delete task' });
+                    setTasks(prev => (prev.some(t => t.id === taskId) ? prev : [...prev, taskSnapshot]));
+                });
+        }, 6500);
+        deleteTimersRef.current.set(taskId, timer);
     };
 
     const handleRemoveMember = async (userIdToRemove: string) => {
-        if (!confirm('Are you sure you want to remove this member from the project?')) return;
+        if (!(await confirmAction({
+            title: 'Remove member',
+            message: 'Are you sure you want to remove this member from the project?',
+            danger: true,
+        }))) return;
 
         try {
             const unassignedCount = await db.unassignUserTasks(id, userIdToRemove);
@@ -374,11 +413,11 @@ export default function ProjectPage() {
                 }
                 setLastSyncTime(Date.now());
             } else {
-                alert('Failed to remove member');
+                showToast({ type: 'error', message: 'Failed to remove member' });
             }
         } catch (error) {
             console.error('Error removing member:', error);
-            alert('Failed to remove member');
+            showToast({ type: 'error', message: 'Failed to remove member' });
         }
     };
 
@@ -463,11 +502,8 @@ export default function ProjectPage() {
                         onClick={() => {
                             if (navigator.clipboard && navigator.clipboard.writeText) {
                                 navigator.clipboard.writeText(window.location.href)
-                                    .then(() => alert('Project link copied to clipboard!'))
-                                    .catch(() => alert('Failed to copy link'));
-                            } else {
-                                // Fallback for environments without clipboard API
-                                prompt('Copy this link:', window.location.href);
+                                    .then(() => showToast({ type: 'success', message: 'Project link copied to clipboard!' }))
+                                    .catch(() => showToast({ type: 'error', message: 'Failed to copy link' }));
                             }
                         }}
                         className="bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 px-3 py-2 rounded-md text-sm font-medium transition-colors"
@@ -585,10 +621,10 @@ export default function ProjectPage() {
                                     setSelectedMembers(updatedMembers);
                                     setLastSyncTime(Date.now());
                                     setIsInviteOpen(false);
-                                    setTimeout(() => alert(`Project members updated!`), 100);
+                                    setTimeout(() => showToast({ type: 'success', message: 'Project members updated!' }), 100);
                                 } catch (err) {
                                     console.error("Connection error in member update:", err);
-                                    alert('Failed to update members - check console for details');
+                                    showToast({ type: 'error', message: 'Failed to update members - check console for details' });
                                 }
                             }}
                             className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-md text-sm font-medium transition-colors shadow-sm cursor-pointer ml-auto"
@@ -599,16 +635,26 @@ export default function ProjectPage() {
                     <div className="space-y-2 pr-2">
                         {users.filter(u => u.role !== 'Admin').map(user => {
                             const isSelected = selectedMembers.includes(user.id);
+                            const toggleMember = () => {
+                                if (isSelected) {
+                                    setSelectedMembers(prev => prev.filter(memberId => memberId !== user.id));
+                                } else {
+                                    setSelectedMembers(prev => [...prev, user.id]);
+                                }
+                            };
                             return (
                                 <div
                                     key={user.id}
+                                    tabIndex={0}
+                                    role="checkbox"
+                                    aria-checked={isSelected}
                                     className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-colors ${isSelected ? 'bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-700' : 'bg-white dark:bg-gray-700 border-gray-200 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-600'
                                         }`}
-                                    onClick={() => {
-                                        if (isSelected) {
-                                            setSelectedMembers(prev => prev.filter(id => id !== user.id));
-                                        } else {
-                                            setSelectedMembers(prev => [...prev, user.id]);
+                                    onClick={toggleMember}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            toggleMember();
                                         }
                                     }}
                                 >

@@ -21,10 +21,18 @@ import {
   Save,
   Trash2,
   CheckCircle2,
+  Copy,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+import { getSupabase } from "@/lib/supabase";
+import {
+  getNotificationPrefs,
+  setNotificationPrefs,
+  type NotificationPrefs,
+} from "@/lib/notification-prefs";
 import { CustomSelect } from "@/components/ui/CustomSelect";
 import { Modal } from "@/components/ui/Modal";
+import { resolveClientEnvValues } from "@/lib/device-env-vault";
 
 const ENV_FIELDS = [
   {
@@ -104,6 +112,15 @@ function toArrayBuffer(bytes: Uint8Array) {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
+function toBase64Url(value: string) {
+  return btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function buildInviteLink(supabaseUrl: string, anonKey: string) {
+  const payload = toBase64Url(JSON.stringify({ u: supabaseUrl, k: anonKey }));
+  return `${window.location.origin}/login#invite=${payload}`;
+}
+
 async function deriveVaultKey(secret: string, salt: ArrayBuffer) {
   const encoder = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
@@ -166,7 +183,7 @@ async function decryptEnvVault(secret: string, vault: StoredEnvVault) {
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
-  const { currentUser, setCurrentUser } = useAuth();
+  const { currentUser, setCurrentUser, logout } = useAuth();
   const [activeTab, setActiveTab] = useState("general");
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -207,6 +224,47 @@ export default function SettingsPage() {
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [isUnlockingVault, setIsUnlockingVault] = useState(false);
   const [providerReauthConfirmed, setProviderReauthConfirmed] = useState(false);
+  const [inviteLink, setInviteLink] = useState("");
+  const [inviteCopied, setInviteCopied] = useState(false);
+
+  // Password change
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+  const [passwordMessageType, setPasswordMessageType] = useState<"success" | "error">("success");
+
+  // Self-service account deletion
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteOtpSent, setDeleteOtpSent] = useState(false);
+  const [deleteOtp, setDeleteOtp] = useState("");
+  const [isSendingDeleteOtp, setIsSendingDeleteOtp] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState<string | null>(null);
+  const [deleteMessageType, setDeleteMessageType] = useState<"success" | "error">("error");
+  const [deleteSuccess, setDeleteSuccess] = useState(false);
+
+  // Notification preferences (local)
+  const [notifPrefs, setNotifPrefsState] = useState<NotificationPrefs>({
+    taskAssignments: true,
+    projectUpdates: true,
+  });
+  const [notifPrefsSaved, setNotifPrefsSaved] = useState(false);
+
+  useEffect(() => {
+    if (!currentUser || typeof window === "undefined") return;
+    setNotifPrefsState(getNotificationPrefs(currentUser.id));
+  }, [currentUser]);
+
+  const handleToggleNotifPref = (key: keyof NotificationPrefs) => {
+    if (!currentUser) return;
+    const next = { ...notifPrefs, [key]: !notifPrefs[key] };
+    setNotifPrefsState(next);
+    setNotificationPrefs(currentUser.id, next);
+    setNotifPrefsSaved(true);
+    setTimeout(() => setNotifPrefsSaved(false), 2000);
+  };
 
   // Initialize form with currentUser data
   useEffect(() => {
@@ -405,6 +463,136 @@ export default function SettingsPage() {
     showEnvVaultStatus("Local environment vault removed from this device.", "success");
   };
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const values = resolveClientEnvValues();
+    if (values.SUPABASE_URL.trim() && values.SUPABASE_ANON_KEY.trim()) {
+      setInviteLink(buildInviteLink(values.SUPABASE_URL, values.SUPABASE_ANON_KEY));
+    } else {
+      setInviteLink("");
+    }
+  }, []);
+
+  const handleUpdatePassword = async () => {
+    if (!currentUser) return;
+
+    setPasswordMessage(null);
+
+    if (newPassword.length < 6) {
+      setPasswordMessage("New password must be at least 6 characters.");
+      setPasswordMessageType("error");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setPasswordMessage("New passwords do not match.");
+      setPasswordMessageType("error");
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    try {
+      // Re-verify the current password before allowing a change
+      const { error: signInError } = await getSupabase().auth.signInWithPassword({
+        email: currentUser.email,
+        password: currentPassword,
+      });
+      if (signInError) {
+        setPasswordMessage("Current password is incorrect.");
+        setPasswordMessageType("error");
+        return;
+      }
+
+      const { error: updateError } = await getSupabase().auth.updateUser({
+        password: newPassword,
+      });
+      if (updateError) {
+        setPasswordMessage("Failed to update password. Please try again.");
+        setPasswordMessageType("error");
+        return;
+      }
+
+      setPasswordMessage("Password updated successfully!");
+      setPasswordMessageType("success");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmNewPassword("");
+    } catch {
+      setPasswordMessage("Error updating password.");
+      setPasswordMessageType("error");
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  };
+
+  const showDeleteStatus = (message: string | null, type: "success" | "error") => {
+    setDeleteMessage(message);
+    setDeleteMessageType(type);
+  };
+
+  const handleSendDeleteOtp = async () => {
+    if (!currentUser) return;
+    setIsSendingDeleteOtp(true);
+    showDeleteStatus(null, "error");
+    try {
+      const res = await apiFetch("/api/users/me/delete/otp", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setDeleteOtpSent(true);
+        showDeleteStatus(
+          `A verification code was sent to ${currentUser.email}.`,
+          "success",
+        );
+      } else {
+        showDeleteStatus(data?.error || "Failed to send verification code.", "error");
+      }
+    } catch {
+      showDeleteStatus("Error sending verification code.", "error");
+    } finally {
+      setIsSendingDeleteOtp(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setIsDeletingAccount(true);
+    showDeleteStatus(null, "error");
+    try {
+      const res = await apiFetch("/api/users/me/delete/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otp: deleteOtp }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setDeleteSuccess(true);
+        showDeleteStatus("Your account has been deleted. Signing you out...", "success");
+        setTimeout(() => logout(), 2000);
+      } else {
+        showDeleteStatus(data?.error || "Failed to delete your account.", "error");
+      }
+    } catch {
+      showDeleteStatus("Error deleting your account.", "error");
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (!inviteLink) return;
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = inviteLink;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
+    setInviteCopied(true);
+    window.localStorage.setItem("taskflow_onboarding_invite_copied", "true");
+    setTimeout(() => setInviteCopied(false), 2000);
+  };
+
   return (
     <div className="p-4 md:p-8 mx-auto">
       <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">
@@ -593,17 +781,31 @@ export default function SettingsPage() {
             <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm p-6">
               <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-6">
                 Notification Preferences
+                {notifPrefsSaved && (
+                  <span className="ml-3 text-sm font-normal text-green-600 dark:text-green-400">
+                    Saved
+                  </span>
+                )}
               </h2>
               <div className="space-y-6">
                 <div className="space-y-4">
-                  {["Task assignments", "Project updates"].map((item, i) => (
+                  {([
+                    {
+                      label: "Task assignments",
+                      key: "taskAssignments" as keyof NotificationPrefs,
+                    },
+                    {
+                      label: "Project updates",
+                      key: "projectUpdates" as keyof NotificationPrefs,
+                    },
+                  ]).map((item) => (
                     <div
-                      key={i}
+                      key={item.key}
                       className="flex items-center justify-between py-2 border-b border-gray-50 dark:border-gray-700/50 last:border-0"
                     >
                       <div>
                         <p className="text-sm font-medium text-gray-900 dark:text-white">
-                          {item}
+                          {item.label}
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400">
                           Receive alerts via email
@@ -613,7 +815,8 @@ export default function SettingsPage() {
                         <input
                           type="checkbox"
                           className="sr-only peer"
-                          defaultChecked={true}
+                          checked={notifPrefs[item.key]}
+                          onChange={() => handleToggleNotifPref(item.key)}
                         />
                         <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
                       </label>
@@ -890,6 +1093,46 @@ export default function SettingsPage() {
                   })}
                 </div>
               </div>
+
+              <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4 space-y-4 mt-4">
+                <div>
+                  <h3 className="text-sm font-medium text-gray-900 dark:text-white">
+                    Invite Teammates
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-2xl">
+                    Teammates open this link in their browser and their workspace connects automatically. Anyone can
+                    generate it, since it contains the same keys already stored locally on your device.
+                  </p>
+                </div>
+
+                {inviteLink ? (
+                  <div className="flex flex-col md:flex-row gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={inviteLink}
+                      onFocus={(e) => e.target.select()}
+                      className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                      aria-label="Invite link"
+                    />
+                    <button
+                      onClick={handleCopyInviteLink}
+                      className={`inline-flex items-center justify-center gap-2 px-4 py-2 text-sm whitespace-nowrap rounded-md transition-colors ${
+                        inviteCopied
+                          ? "bg-green-600 text-white hover:bg-green-700"
+                          : "bg-blue-600 text-white hover:bg-blue-700"
+                      }`}
+                    >
+                      {inviteCopied ? <CheckCircle2 size={16} /> : <Copy size={16} />}
+                      {inviteCopied ? "Copied!" : "Copy invite link"}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-md px-3 py-2 text-sm bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                    Connect your workspace first.
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -954,6 +1197,8 @@ export default function SettingsPage() {
                           type="password"
                           autoComplete="current-password"
                           placeholder="••••••••"
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
                           className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                         />
                       </div>
@@ -965,6 +1210,8 @@ export default function SettingsPage() {
                           type="password"
                           autoComplete="new-password"
                           placeholder="••••••••"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
                           className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                         />
                       </div>
@@ -976,12 +1223,29 @@ export default function SettingsPage() {
                           type="password"
                           autoComplete="new-password"
                           placeholder="••••••••"
+                          value={confirmNewPassword}
+                          onChange={(e) => setConfirmNewPassword(e.target.value)}
                           className="w-full border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                         />
                       </div>
                     </div>
-                    <button className="mt-3 px-4 py-2 text-sm bg-gray-800 dark:bg-gray-600 text-white rounded hover:bg-gray-700 dark:hover:bg-gray-500 transition-colors">
-                      Update Password
+                    {passwordMessage && (
+                      <p
+                        className={`mt-3 text-sm ${
+                          passwordMessageType === "success"
+                            ? "text-green-600 dark:text-green-400"
+                            : "text-red-600 dark:text-red-400"
+                        }`}
+                      >
+                        {passwordMessage}
+                      </p>
+                    )}
+                    <button
+                      onClick={handleUpdatePassword}
+                      disabled={isUpdatingPassword}
+                      className="mt-3 px-4 py-2 text-sm bg-gray-800 dark:bg-gray-600 text-white rounded hover:bg-gray-700 dark:hover:bg-gray-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isUpdatingPassword ? "Updating..." : "Update Password"}
                     </button>
                   </div>
                 )}
@@ -992,20 +1256,109 @@ export default function SettingsPage() {
                     Danger Zone
                   </h3>
                   <div className="p-4 bg-red-50 dark:bg-red-900/20 rounded-lg border border-red-200 dark:border-red-800">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="text-sm font-medium text-red-800 dark:text-red-300">
+                    {!showDeleteConfirm ? (
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-sm font-medium text-red-800 dark:text-red-300">
+                            Delete Account
+                          </p>
+                          <p className="text-xs text-red-600 dark:text-red-400">
+                            Permanently delete your account and all data. This
+                            action cannot be undone.
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setShowDeleteConfirm(true);
+                            setDeleteOtpSent(false);
+                            setDeleteOtp("");
+                            setDeleteSuccess(false);
+                            showDeleteStatus(null, "error");
+                          }}
+                          className="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 transition-colors"
+                        >
                           Delete Account
-                        </p>
-                        <p className="text-xs text-red-600 dark:text-red-400">
-                          Permanently delete your account and all data. This
-                          action cannot be undone.
-                        </p>
+                        </button>
                       </div>
-                      <button className="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 transition-colors">
-                        Delete Account
-                      </button>
-                    </div>
+                    ) : deleteSuccess ? (
+                      <div className="rounded-md px-3 py-2 text-sm bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400">
+                        {deleteMessage || "Your account has been deleted."}
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="rounded-md bg-blue-50 dark:bg-blue-900/20 p-4 text-sm text-blue-900 dark:text-blue-200">
+                          To confirm, we&apos;ll email a 6-digit verification code to{" "}
+                          <span className="font-semibold">{currentUser?.email}</span>.
+                          Enter it below to permanently delete your account. This
+                          action cannot be undone.
+                        </div>
+
+                        {deleteMessage && (
+                          <div
+                            className={`rounded-md px-3 py-2 text-sm ${
+                              deleteMessageType === "success"
+                                ? "bg-green-50 text-green-700 dark:bg-green-900/20 dark:text-green-400"
+                                : "bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400"
+                            }`}
+                          >
+                            {deleteMessage}
+                          </div>
+                        )}
+
+                        {!deleteOtpSent ? (
+                          <button
+                            onClick={handleSendDeleteOtp}
+                            disabled={isSendingDeleteOtp}
+                            className="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {isSendingDeleteOtp ? "Sending..." : "Send code"}
+                          </button>
+                        ) : (
+                          <>
+                            <div>
+                              <label className="block text-xs text-gray-500 mb-1">
+                                Verification Code
+                              </label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={6}
+                                placeholder="000000"
+                                value={deleteOtp}
+                                onChange={(e) =>
+                                  setDeleteOtp(e.target.value.replace(/\D/g, ""))
+                                }
+                                className="w-full max-w-[180px] border border-gray-300 dark:border-gray-600 rounded px-3 py-2 text-sm tracking-widest text-center bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-red-500 outline-none"
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                onClick={handleDeleteAccount}
+                                disabled={
+                                  isDeletingAccount || !/^\d{6}$/.test(deleteOtp)
+                                }
+                                className="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {isDeletingAccount
+                                  ? "Deleting..."
+                                  : "Permanently delete my account"}
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setShowDeleteConfirm(false);
+                                  setDeleteOtp("");
+                                  setDeleteOtpSent(false);
+                                  showDeleteStatus(null, "error");
+                                }}
+                                className="px-4 py-2 text-sm border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

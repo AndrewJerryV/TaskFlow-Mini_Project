@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isAdmin } from '@/lib/server-auth';
 import { Task } from '@/types';
 import { analyzeWellness, assignTaskWithEngine, getTaskLoadStats } from '@/lib/ml-engine';
 
@@ -305,22 +305,22 @@ async function getRebalancingSuggestions(tasks: Task[], users: { id: string; nam
 // API Route Handler
 export async function GET(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
-        const userId = searchParams.get('userId');
         const projectId = searchParams.get('projectId');
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
+        // Acting user is always the verified caller.
+        const requester = { id: auth.userId, role: auth.role };
+
         const { data: tasksData } = projectId ? await supabase.from('tasks').select('*').eq('project_id', projectId) : await supabase.from('tasks').select('*');
         const tasks = (tasksData || []) as Task[];
         const { data: usersData } = await supabase.from('users').select('*');
         const users = (usersData || []) as { id: string; name: string }[];
-        const { data: requester } = userId ? await supabase.from('users').select('*').eq('id', userId).maybeSingle() : { data: null };
 
-        if (userId && !requester) {
-            return NextResponse.json({ error: 'User not found' }, { status: 404 });
-        }
-
-        if (requester && requester.role !== 'Admin') {
+        if (!isAdmin(auth)) {
             const { data: userProjects } = await supabase.from('projects').select('*').eq('owner_id', requester.id);
             const projectIds = new Set(((userProjects || []) as any[]).map((p: any) => p.id));
             // filter tasks to only those in the requester's projects

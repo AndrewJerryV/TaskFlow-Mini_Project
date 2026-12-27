@@ -1,9 +1,12 @@
 import { Comment } from '@/types';
 import { NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 
 export async function GET(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const taskId = searchParams.get('taskId');
 
@@ -11,7 +14,7 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: 'Task ID is required' }, { status: 400 });
         }
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { data } = await supabase.from('comments').select('*').eq('task_id', taskId).order('created_at', { ascending: true });
         return NextResponse.json(data || []);
     } catch (error) {
@@ -22,21 +25,25 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
 
         if (!body.taskId || !body.content) {
             return NextResponse.json({ error: 'Task ID and content are required' }, { status: 400 });
         }
 
+        // Author is always the verified caller
         const newComment: Comment = {
             id: crypto.randomUUID(),
             taskId: body.taskId,
-            userId: body.userId || 'system',
+            userId: auth.userId,
             content: body.content,
             createdAt: new Date().toISOString(),
         };
 
-        const supabase2 = getSupabaseForRequest(request);
+        const supabase2 = auth.supabase;
         const { error } = await supabase2.from('comments').insert({
             id: newComment.id,
             task_id: newComment.taskId,

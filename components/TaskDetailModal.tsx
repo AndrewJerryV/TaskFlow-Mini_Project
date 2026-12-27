@@ -13,6 +13,7 @@ import { getSupabase } from '@/lib/supabase';
 import { isDemoMode } from '@/lib/demo-db';
 import { RealtimePostgresInsertPayload } from '@supabase/supabase-js';
 import { db } from '@/lib/db';
+import { useToast } from '@/components/ui/Toast';
 
 // Icon component to render Lucide icons by name
 const ActionIcon = ({ iconName, size = 14 }: { iconName: string; size?: number }) => {
@@ -58,6 +59,7 @@ export function TaskDetailModal({ task, isOpen, onClose, onUpdate, onDelete, pro
     const [isDeleting, setIsDeleting] = useState(false);
     const [loadingComments, setLoadingComments] = useState(false);
     const [loadingHistory, setLoadingHistory] = useState(false);
+    const { showToast } = useToast();
     const [loadingDeployments, setLoadingDeployments] = useState(false);
     const [projectTasks, setProjectTasks] = useState<Task[]>([]);
     const [loadingProjectTasks, setLoadingProjectTasks] = useState(false);
@@ -193,7 +195,7 @@ export function TaskDetailModal({ task, isOpen, onClose, onUpdate, onDelete, pro
                     editedTask.dependencies?.includes(t.id) && t.status !== 'Done'
                 );
                 if (incompleteDeps.length > 0) {
-                    alert(`Cannot update to ${editedTask.status}. This task is blocked by: ${incompleteDeps.map(t => t.title).join(', ')}`);
+                    showToast({ type: 'info', message: `Cannot update to ${editedTask.status}. This task is blocked by: ${incompleteDeps.map(t => t.title).join(', ')}` });
                     return;
                 }
             }

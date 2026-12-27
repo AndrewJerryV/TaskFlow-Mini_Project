@@ -1,25 +1,10 @@
 import { NextResponse } from 'next/server';
-
-function getProjectRef(supabaseUrl: string) {
-  try {
-    const host = new URL(supabaseUrl).hostname;
-    const [ref, ...rest] = host.split('.');
-    if (!ref || rest.join('.') !== 'supabase.co') {
-      return null;
-    }
-    return ref;
-  } catch {
-    return null;
-  }
-}
-
-function escapeSqlLiteral(value: string) {
-  return value.replaceAll("'", "''");
-}
-
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Unknown setup error';
-}
+import {
+  guardSetupRequest,
+  sanitizeSqlLiteral,
+  getErrorMessage,
+  runManagementQuery,
+} from '@/lib/setup-guard';
 
 export async function POST(request: Request) {
   try {
@@ -29,28 +14,15 @@ export async function POST(request: Request) {
       name?: string;
       email?: string;
       password?: string;
+      setupSecret?: string;
     };
 
-    const supabaseUrl = body.supabaseUrl?.trim();
-    const accessToken = body.accessToken?.trim();
-    const name = body.name?.trim();
-    const email = body.email?.trim().toLowerCase();
+    const guard = guardSetupRequest(request, body);
+    if (!guard.ok) return guard.response;
+
+    const name = body.name?.trim() ?? '';
+    const email = body.email?.trim().toLowerCase() ?? '';
     const password = body.password ?? '';
-    const projectRef = supabaseUrl ? getProjectRef(supabaseUrl) : null;
-
-    if (!supabaseUrl || !projectRef) {
-      return NextResponse.json(
-        { ok: false, error: 'Enter a valid Supabase project URL.' },
-        { status: 400 }
-      );
-    }
-
-    if (!accessToken) {
-      return NextResponse.json(
-        { ok: false, error: 'Enter a Supabase access token to create the admin.' },
-        { status: 400 }
-      );
-    }
 
     if (!name || !email || password.length < 6) {
       return NextResponse.json(
@@ -59,11 +31,52 @@ export async function POST(request: Request) {
       );
     }
 
-    const safeName = escapeSqlLiteral(name);
-    const safeEmail = escapeSqlLiteral(email);
-    const safePassword = escapeSqlLiteral(password);
+    let safeName: string;
+    let safeEmail: string;
+    try {
+      safeName = sanitizeSqlLiteral(name);
+      safeEmail = sanitizeSqlLiteral(email, 254);
+      // Password only needs quote doubling + control-char rejection (handled by sanitizer)
+      if (/[\u0000-\u001f\u007f\\]/.test(password) || password.length > 200) {
+        throw new Error('Password contains unsupported characters.');
+      }
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Invalid input.' },
+        { status: 400 }
+      );
+    }
+    const safePassword = password.replaceAll("'", "''");
+
+    // Bootstrap lockout: refuse to create another admin once one exists,
+    // unless SETUP_BOOTSTRAP_SECRET is configured (admin recovery path).
+    if (!guard.hasBootstrapSecret) {
+      const check = await runManagementQuery(
+        guard.projectRef,
+        guard.accessToken,
+        `select count(*)::int as admin_count from public.users where role = 'Admin';`,
+        true
+      );
+      if (check.ok) {
+        const adminCount = Number(check.result?.result?.[0]?.admin_count ?? 0);
+        if (adminCount > 0) {
+          return NextResponse.json(
+            { ok: false, error: 'Setup already completed. Set SETUP_BOOTSTRAP_SECRET to re-run admin creation.' },
+            { status: 403 }
+          );
+        }
+      } else if (check.status !== 404) {
+        return NextResponse.json({ ok: false, error: check.message }, { status: check.status });
+      }
+    }
 
     const sql = `
+      -- Temporarily bypass the first-user trigger so this guarded bootstrap
+      -- endpoint can explicitly (re)create an Admin account.
+      do $$ begin
+        execute 'alter table public.users disable trigger trg_assign_first_user_admin';
+      exception when others then null; end $$;
+
       with upsert_auth_user as (
         insert into auth.users (
           id,
@@ -157,29 +170,18 @@ export async function POST(request: Request) {
         role = 'Admin',
         wellness_score = 85,
         max_workload = 5;
+
+      do $$ begin
+        execute 'alter table public.users enable trigger trg_assign_first_user_admin';
+      exception when others then null; end $$;
     `;
 
-    const response = await fetch(`https://api.supabase.com/v1/projects/${projectRef}/database/query`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        query: sql,
-        read_only: false,
-      }),
-    });
+    const result = await runManagementQuery(guard.projectRef, guard.accessToken, sql, false);
 
-    const result = await response.json().catch(() => null);
-
-    if (!response.ok) {
+    if (!result.ok) {
       return NextResponse.json(
-        {
-          ok: false,
-          error: result?.message || result?.error || 'Supabase could not create the admin login.',
-        },
-        { status: response.status }
+        { ok: false, error: result.message || 'Supabase could not create the admin login.' },
+        { status: result.status }
       );
     }
 

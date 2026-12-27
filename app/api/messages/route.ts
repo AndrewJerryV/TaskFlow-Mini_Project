@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Attachment, Message, MessageReaction } from '@/types';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest, isManagerOrAbove } from '@/lib/server-auth';
 
 const LEGACY_PREFIX = '[[TFMETA:';
 
@@ -81,26 +81,28 @@ function toggleReaction(reactions: MessageReaction[] = [], emoji: string, userId
 
 export async function GET(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const projectId = searchParams.get('projectId');
-        const currentUserId = searchParams.get('currentUserId');
         const recipientId = searchParams.get('recipientId');
         const threadRootId = searchParams.get('threadRootId');
         const conversationType = searchParams.get('conversationType') || 'project';
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         if (threadRootId) {
             const { data: threadMessages } = await supabase.from('messages').select('*').eq('thread_root_id', threadRootId).order('timestamp', { ascending: true });
             return NextResponse.json((threadMessages || []).map(sanitizeMessage));
         }
 
         if (conversationType === 'dm') {
-            if (!currentUserId || !recipientId || !projectId) {
-                return NextResponse.json({ error: 'currentUserId, recipientId, and projectId are required for DMs' }, { status: 400 });
+            if (!recipientId || !projectId) {
+                return NextResponse.json({ error: 'recipientId, and projectId are required for DMs' }, { status: 400 });
             }
 
             const { data: messages } = await supabase.from('messages').select('*').or(
-                `and(user_id.eq.${currentUserId},recipient_id.eq.${recipientId}),and(user_id.eq.${recipientId},recipient_id.eq.${currentUserId})`
+                `and(user_id.eq.${auth.userId},recipient_id.eq.${recipientId}),and(user_id.eq.${recipientId},recipient_id.eq.${auth.userId})`
             ).eq('project_id', projectId).order('timestamp', { ascending: true });
             return NextResponse.json((messages || []).map(sanitizeMessage));
         }
@@ -119,6 +121,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
 
         let attachment: Attachment | undefined;
@@ -128,8 +133,8 @@ export async function POST(request: Request) {
 
         const conversationType: Message['conversationType'] = body.conversationType === 'dm' ? 'dm' : 'project';
 
-        if (!body.userId || (!body.content && !attachment)) {
-            return NextResponse.json({ error: 'Missing fields: need userId and either content or attachment' }, { status: 400 });
+        if (!body.content && !attachment) {
+            return NextResponse.json({ error: 'Missing fields: need either content or attachment' }, { status: 400 });
         }
 
         if (conversationType === 'project' && !body.projectId) {
@@ -143,7 +148,7 @@ export async function POST(request: Request) {
         const newMessage: Message = {
             id: crypto.randomUUID(),
             projectId: body.projectId || undefined,
-            userId: body.userId,
+            userId: auth.userId,
             content: body.content || '',
             timestamp: new Date().toISOString(),
             attachment,
@@ -153,7 +158,7 @@ export async function POST(request: Request) {
             reactions: [],
         };
 
-        const supabase2 = getSupabaseForRequest(request);
+        const supabase2 = auth.supabase;
         const { error: insertErr } = await supabase2.from('messages').insert({
             id: newMessage.id,
             project_id: newMessage.projectId || null,
@@ -215,16 +220,24 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
-        const { messageId, userId, emoji, content, isPinned } = body;
-        const supabase = getSupabaseForRequest(request);
+        const { messageId, emoji, content, isPinned } = body;
+        const supabase = auth.supabase;
 
         if (!messageId) {
             return NextResponse.json({ error: 'messageId is required' }, { status: 400 });
         }
 
-        // Handle content update
+        // Handle content update (author only)
         if (content !== undefined) {
+            const { data: existing } = await supabase.from('messages').select('user_id').eq('id', messageId).maybeSingle();
+            if (!existing) return NextResponse.json({ error: 'Message not found' }, { status: 404 });
+            if (existing.user_id !== auth.userId) {
+                return NextResponse.json({ error: 'Only the message author can edit content' }, { status: 403 });
+            }
             const { data: updatedMessage, error } = await supabase.from('messages').update({ content }).eq('id', messageId).select().maybeSingle();
             if (error || !updatedMessage) {
                 return NextResponse.json({ error: 'Failed to update content' }, { status: 500 });
@@ -240,12 +253,14 @@ export async function PATCH(request: Request) {
         }
 
         // Handle reaction toggle
-        if (userId && emoji) {
+        if (emoji) {
             const { data: message } = await supabase.from('messages').select('reactions').eq('id', messageId).maybeSingle();
             if (!message) return NextResponse.json({ error: 'Message not found' }, { status: 404 });
 
-            const currentReactions = parseReactions(message.reactions);
-            const updatedReactions = toggleReaction(currentReactions, emoji, userId);
+            // Re-read the latest reactions immediately before the update so concurrent
+            // reactors don't clobber each other's toggles (best-effort).
+            const { data: latest } = await supabase.from('messages').select('reactions').eq('id', messageId).maybeSingle();
+            const updatedReactions = toggleReaction(parseReactions(latest?.reactions ?? message.reactions), emoji, auth.userId);
             const { data: updatedMessage, error } = await supabase.from('messages').update({ reactions: updatedReactions }).eq('id', messageId).select().maybeSingle();
             if (error || !updatedMessage) return NextResponse.json({ error: 'Failed to update reactions' }, { status: 500 });
             return NextResponse.json(sanitizeMessage(updatedMessage));
@@ -260,6 +275,9 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const { searchParams } = new URL(request.url);
         const messageId = searchParams.get('messageId');
 
@@ -267,7 +285,16 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ error: 'messageId is required' }, { status: 400 });
         }
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
+
+        if (!isManagerOrAbove(auth)) {
+            const { data: existing } = await supabase.from('messages').select('user_id').eq('id', messageId).maybeSingle();
+            if (!existing) return NextResponse.json({ error: 'Message not found' }, { status: 404 });
+            if (existing.user_id !== auth.userId) {
+                return NextResponse.json({ error: 'Only the message author or a Manager can delete this message' }, { status: 403 });
+            }
+        }
+
         const { error } = await supabase.from('messages').delete().eq('id', messageId);
         if (error) return NextResponse.json({ error: 'Failed to delete message' }, { status: 500 });
         return NextResponse.json({ success: true });

@@ -5,6 +5,7 @@ import { Bot, X, Send, Loader2, Minimize2, Maximize2, Database } from 'lucide-re
 import { getSupabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
+import { isDemoMode, getDemoAssistantReply } from '@/lib/demo-db';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -15,6 +16,7 @@ interface OllamaMessage {
 
 export default function OllamaChatBubble() {
     const [isOllamaRunning, setIsOllamaRunning] = useState(false);
+    const [demoAssistant, setDemoAssistant] = useState(false);
     const [models, setModels] = useState<string[]>([]);
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [isOpen, setIsOpen] = useState(false);
@@ -76,35 +78,37 @@ export default function OllamaChatBubble() {
                                                     });
                                                 }
                                                 
-                                                // Fetch recent messages
+                                                // Fetch recent messages (skipped in demo mode - projects and tasks context is enough)
                                                 let recentMessagesContext = '';
-                                                try {
-                                                    const supabase = getSupabase();
-                                                    const { data: recentMsgs } = await supabase
-                                                        .from('messages')
-                                                        .select('*')
-                                                        .or(`user_id.eq.${user.id},recipient_id.eq.${user.id}`)
-                                                        .order('timestamp', { ascending: false })
-                                                        .limit(15);
+                                                if (!isDemoMode()) {
+                                                    try {
+                                                        const supabase = getSupabase();
+                                                        const { data: recentMsgs } = await supabase
+                                                            .from('messages')
+                                                            .select('*')
+                                                            .or(`user_id.eq.${user.id},recipient_id.eq.${user.id}`)
+                                                            .order('timestamp', { ascending: false })
+                                                            .limit(15);
                                                         
-                                                    if (recentMsgs && recentMsgs.length > 0) {
-                                                        recentMessagesContext += `\n### Dashboard Messages History (Conversations between team members)\n`;
-                                                        recentMsgs.forEach((msg: any) => {
-                                                            const sender = users.find((u: any) => u.id === msg.user_id)?.name || 'Unknown User';
-                                                            const timeStr = new Date(msg.timestamp).toLocaleString();
-                                                            if (msg.conversation_type === 'dm') {
-                                                                const recipient = users.find((u: any) => u.id === msg.recipient_id)?.name || 'Unknown User';
-                                                                recentMessagesContext += `- [${timeStr}] (Direct Message) ${sender} to ${recipient}: "${msg.content}"\n`;
-                                                            } else {
-                                                                const projName = projects.find((p: any) => p.id === msg.project_id)?.name || 'Project Chat';
-                                                                recentMessagesContext += `- [${timeStr}] (Channel: ${projName}) ${sender}: "${msg.content}"\n`;
-                                                            }
-                                                        });
-                                                    } else {
-                                                        recentMessagesContext += `\n### Recent Chat Messages\nNo recent messages found.\n`;
+                                                        if (recentMsgs && recentMsgs.length > 0) {
+                                                            recentMessagesContext += `\n### Dashboard Messages History (Conversations between team members)\n`;
+                                                            recentMsgs.forEach((msg: any) => {
+                                                                const sender = users.find((u: any) => u.id === msg.user_id)?.name || 'Unknown User';
+                                                                const timeStr = new Date(msg.timestamp).toLocaleString();
+                                                                if (msg.conversation_type === 'dm') {
+                                                                    const recipient = users.find((u: any) => u.id === msg.recipient_id)?.name || 'Unknown User';
+                                                                    recentMessagesContext += `- [${timeStr}] (Direct Message) ${sender} to ${recipient}: "${msg.content}"\n`;
+                                                                } else {
+                                                                    const projName = projects.find((p: any) => p.id === msg.project_id)?.name || 'Project Chat';
+                                                                    recentMessagesContext += `- [${timeStr}] (Channel: ${projName}) ${sender}: "${msg.content}"\n`;
+                                                                }
+                                                            });
+                                                        } else {
+                                                            recentMessagesContext += `\n### Recent Chat Messages\nNo recent messages found.\n`;
+                                                        }
+                                                    } catch (msgErr) {
+                                                        console.error('[Ollama Context] Failed to fetch recent messages context:', msgErr);
                                                     }
-                                                } catch (msgErr) {
-                                                    console.error('[Ollama Context] Failed to fetch recent messages context:', msgErr);
                                                 }
                                                 
                                                 ctx += recentMessagesContext;
@@ -123,9 +127,18 @@ export default function OllamaChatBubble() {
 
     // Check if Ollama is running and get models
     useEffect(() => {
+        if (isDemoMode()) {
+            setDemoAssistant(true);
+            setIsOllamaRunning(true);
+            setSelectedModel('Demo Assistant');
+            setMessages([
+                { role: 'assistant', content: 'Hello! I am your TaskFlow Demo Assistant. I have access to your dashboard context. How can I help you today?' }
+            ]);
+            return;
+        }
         async function checkOllama() {
             try {
-                const res = await fetch('/api/ollama/tags');
+                const res = await apiFetch('/api/ollama/tags');
                 if (res.ok) {
                     const data = await res.json();
                     if (data.models && data.models.length > 0) {
@@ -158,13 +171,22 @@ export default function OllamaChatBubble() {
         setInput('');
         setIsLoading(true);
 
+        if (isDemoMode()) {
+            const prompt = userMsg.content;
+            setTimeout(() => {
+                setMessages(prev => [...prev, { role: 'assistant', content: getDemoAssistantReply(prompt) }]);
+                setIsLoading(false);
+            }, 600);
+            return;
+        }
+
         try {
             const apiMessages = [...messages, userMsg];
             if (systemContext) {
                 apiMessages.unshift({ role: 'system', content: systemContext });
             }
 
-            const res = await fetch('/api/ollama/chat', {
+            const res = await apiFetch('/api/ollama/chat', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -240,9 +262,16 @@ export default function OllamaChatBubble() {
                                 <Bot size={18} />
                             </div>
                             <div>
-                                <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Local AI</h3>
+                                <div className="flex items-center gap-2">
+                                    <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Local AI</h3>
+                                    {demoAssistant && (
+                                        <span className="px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400 rounded">
+                                            Demo Assistant
+                                        </span>
+                                    )}
+                                </div>
                                 <p className="text-[10px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${demoAssistant ? 'bg-amber-500' : 'bg-emerald-500'}`}></span>
                                     {selectedModel}
                                 </p>
                             </div>

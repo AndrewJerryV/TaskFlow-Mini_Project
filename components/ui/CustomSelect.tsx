@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { Search, ChevronDown, Check } from 'lucide-react';
 
 export interface SelectOption {
@@ -41,7 +41,10 @@ export function CustomSelect({
 }: CustomSelectProps) {
     const [isOpen, setIsOpen] = useState(false);
     const [search, setSearch] = useState('');
+    const [highlightIndex, setHighlightIndex] = useState(0);
     const dropdownRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const listboxId = useId();
     const selectedOption = options.find(opt => opt.value === value);
 
     useEffect(() => {
@@ -54,6 +57,64 @@ export function CustomSelect({
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    const openDropdown = () => {
+        const idx = options.findIndex(opt => opt.value === value);
+        setHighlightIndex(idx >= 0 ? idx : 0);
+        setSearch('');
+        setIsOpen(true);
+    };
+
+    const chooseOption = (option: SelectOption) => {
+        onChange(option.value);
+        setIsOpen(false);
+        setSearch('');
+        triggerRef.current?.focus();
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (disabled) return;
+
+        if (!isOpen) {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                openDropdown();
+            }
+            return;
+        }
+
+        const maxIdx = filteredOptions.length - 1;
+        const isInputTarget = e.target instanceof HTMLInputElement;
+
+        switch (e.key) {
+            case 'ArrowDown':
+                setHighlightIndex(prev => Math.min(prev + 1, maxIdx));
+                break;
+            case 'ArrowUp':
+                setHighlightIndex(prev => Math.max(prev - 1, 0));
+                break;
+            case 'Home':
+                e.preventDefault();
+                setHighlightIndex(0);
+                break;
+            case 'End':
+                e.preventDefault();
+                setHighlightIndex(maxIdx);
+                break;
+            case 'Enter':
+            case ' ':
+                if (!isInputTarget && filteredOptions[highlightIndex]) {
+                    e.preventDefault();
+                    chooseOption(filteredOptions[highlightIndex]);
+                }
+                break;
+            case 'Escape':
+                setIsOpen(false);
+                setSearch('');
+                triggerRef.current?.focus();
+                break;
+        }
+    };
+
     const filteredOptions = options.filter(opt =>
         opt.label.toLowerCase().includes(search.toLowerCase()) ||
         (opt.metadata && opt.metadata.toLowerCase().includes(search.toLowerCase())) ||
@@ -63,18 +124,26 @@ export function CustomSelect({
     const groups = Array.from(new Set(options.map(opt => opt.group).filter(Boolean)));
 
     return (
-        <div className={`relative ${className}`} ref={dropdownRef}>
+        <div
+            className={`relative ${className}`}
+            ref={dropdownRef}
+            onKeyDown={handleKeyDown}
+        >
             <button
                 type="button"
-                onClick={() => !disabled && setIsOpen(!isOpen)}
+                ref={triggerRef}
+                onClick={() => !disabled && (isOpen ? setIsOpen(false) : openDropdown())}
                 disabled={disabled}
+                aria-haspopup="listbox"
+                aria-expanded={isOpen}
+                aria-controls={listboxId}
                 className={`w-full border border-gray-300 dark:border-gray-600 rounded-md px-3 py-2 text-sm bg-white dark:bg-gray-800 dark:text-white flex justify-between items-center hover:border-blue-400 transition-colors focus:ring-1 focus:ring-blue-500 focus:outline-none ${disabled ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'}`}
             >
                 <div className="flex items-center gap-2 truncate">
                     {selectedOption?.icon && <span className="flex-shrink-0">{selectedOption.icon}</span>}
                     {selectedOption?.avatarUrl ? (
-                        <img 
-                            src={selectedOption.avatarUrl} 
+                        <img
+                            src={selectedOption.avatarUrl}
                             alt={selectedOption.label}
                             className="w-5 h-5 rounded-full object-cover flex-shrink-0"
                             onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden'); }}
@@ -91,7 +160,10 @@ export function CustomSelect({
             </button>
 
             {isOpen && (
-                <div 
+                <div
+                    id={listboxId}
+                    role="listbox"
+                    aria-label={placeholder}
                     className="absolute z-50 mt-1 w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-xl overflow-hidden flex flex-col min-w-[200px]"
                     style={{ maxHeight }}
                 >
@@ -126,27 +198,25 @@ export function CustomSelect({
                                                 key={opt.value}
                                                 option={opt}
                                                 isSelected={value === opt.value}
-                                                onSelect={() => {
-                                                    onChange(opt.value);
-                                                    setIsOpen(false);
-                                                    setSearch('');
-                                                }}
+                                                isHighlighted={highlightIndex === filteredOptions.findIndex(o => o.value === opt.value)}
+                                                id={`${listboxId}-opt-${filteredOptions.findIndex(o => o.value === opt.value)}`}
+                                                onSelect={() => chooseOption(opt)}
+                                                onHover={() => setHighlightIndex(filteredOptions.findIndex(o => o.value === opt.value))}
                                             />
                                         ))}
                                     </div>
                                 );
                             })
                         ) : (
-                            filteredOptions.map(opt => (
+                            filteredOptions.map((opt, idx) => (
                                 <OptionItem
                                     key={opt.value}
                                     option={opt}
                                     isSelected={value === opt.value}
-                                    onSelect={() => {
-                                        onChange(opt.value);
-                                        setIsOpen(false);
-                                        setSearch('');
-                                    }}
+                                    isHighlighted={idx === highlightIndex}
+                                    id={`${listboxId}-opt-${idx}`}
+                                    onSelect={() => chooseOption(opt)}
+                                    onHover={() => setHighlightIndex(idx)}
                                 />
                             ))
                         )}
@@ -159,11 +229,10 @@ export function CustomSelect({
                                         key={opt.value}
                                         option={opt}
                                         isSelected={value === opt.value}
-                                        onSelect={() => {
-                                            onChange(opt.value);
-                                            setIsOpen(false);
-                                            setSearch('');
-                                        }}
+                                        isHighlighted={highlightIndex === filteredOptions.findIndex(o => o.value === opt.value)}
+                                        id={`${listboxId}-opt-${filteredOptions.findIndex(o => o.value === opt.value)}`}
+                                        onSelect={() => chooseOption(opt)}
+                                        onHover={() => setHighlightIndex(filteredOptions.findIndex(o => o.value === opt.value))}
                                     />
                                 ))}
                             </>
@@ -175,17 +244,21 @@ export function CustomSelect({
     );
 }
 
-function OptionItem({ option, isSelected, onSelect }: { option: SelectOption, isSelected: boolean, onSelect: () => void }) {
+function OptionItem({ option, isSelected, isHighlighted, id, onSelect, onHover }: { option: SelectOption, isSelected: boolean, isHighlighted: boolean, id: string, onSelect: () => void, onHover: () => void }) {
     return (
         <div
+            id={id}
+            role="option"
+            aria-selected={isSelected}
             onClick={onSelect}
-            className={`px-3 py-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/30 flex items-center justify-between group ${isSelected ? 'bg-blue-50 dark:bg-blue-900/20' : ''}`}
+            onMouseEnter={onHover}
+            className={`px-3 py-2 text-sm cursor-pointer hover:bg-blue-50 dark:hover:bg-blue-900/30 flex items-center justify-between group ${isSelected ? 'bg-blue-50 dark:bg-blue-900/20' : ''} ${isHighlighted ? 'ring-1 ring-inset ring-blue-500' : ''}`}
         >
             <div className="flex items-center gap-2 truncate">
                 {option.icon && <span className="flex-shrink-0">{option.icon}</span>}
                 {option.avatarUrl ? (
-                    <img 
-                        src={option.avatarUrl} 
+                    <img
+                        src={option.avatarUrl}
                         alt={option.label}
                         className="w-6 h-6 rounded-full object-cover flex-shrink-0"
                         onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; (e.target as HTMLImageElement).nextElementSibling?.classList.remove('hidden'); }}

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseForRequest } from '@/lib/server-supabase-helper';
+import { authenticateRequest } from '@/lib/server-auth';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { FormResponse } from '@/types';
 
@@ -18,20 +18,22 @@ type ProjectMemberRow = {
     role: string;
 };
 
-// GET /api/forms/responses?formId=... OR /api/forms/responses?projectId=...&respondentId=...
+// GET /api/forms/responses?formId=... OR /api/forms/responses?projectId=...
 export async function GET(request: NextRequest) {
+    const auth = await authenticateRequest(request);
+    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const searchParams = request.nextUrl.searchParams;
     const formId = searchParams.get('formId');
     const projectId = searchParams.get('projectId');
-    const respondentId = searchParams.get('respondentId');
 
-    const supabase = getSupabaseForRequest(request);
-    if (projectId && respondentId) {
+    const supabase = auth.supabase;
+    if (projectId) {
         const { data: responses } = await supabase
             .from('form_responses')
             .select('*')
             .eq('project_id', projectId)
-            .eq('respondent_id', respondentId);
+            .eq('respondent_id', auth.userId);
         return NextResponse.json((responses || []).map(sanitizeResponse));
     }
 
@@ -46,21 +48,24 @@ export async function GET(request: NextRequest) {
 // POST /api/forms/responses - Submit or update a form response
 export async function POST(request: NextRequest) {
     try {
+        const auth = await authenticateRequest(request);
+        if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
         const body = await request.json();
 
-        if (!body.formId || !body.respondentId) {
-            return NextResponse.json({ error: 'formId and respondentId are required' }, { status: 400 });
+        if (!body.formId) {
+            return NextResponse.json({ error: 'formId is required' }, { status: 400 });
         }
 
         const response: FormResponse = {
             id: body.id || crypto.randomUUID(),
             formId: body.formId,
-            respondentId: body.respondentId,
+            respondentId: auth.userId,
             answers: body.answers || {},
-            submittedAt: body.submittedAt || new Date().toISOString(),
+            submittedAt: new Date().toISOString(),
         };
 
-        const supabase = getSupabaseForRequest(request);
+        const supabase = auth.supabase;
         const { data: upsertData, error: upsertError } = await supabase
             .from('form_responses')
             .upsert({
@@ -81,7 +86,7 @@ export async function POST(request: NextRequest) {
         try {
             const { data: form } = await supabase.from('forms').select('*').eq('id', body.formId).maybeSingle();
             if (form) {
-                const { data: respondent } = await supabase.from('users').select('id, name').eq('id', body.respondentId).maybeSingle();
+                const { data: respondent } = await supabase.from('users').select('id, name').eq('id', auth.userId).maybeSingle();
                 const respondentName = respondent ? respondent.name : 'A user';
 
                 const notificationTitle = 'New Form Response';

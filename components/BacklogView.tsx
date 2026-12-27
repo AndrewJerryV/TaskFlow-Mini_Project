@@ -6,6 +6,7 @@ import { CheckSquare, Square, Plus, Edit2, MoreVertical, Search, PlayCircle, Lay
 import { TaskFilters } from './TaskFilters';
 import { TaskDetailModal } from './TaskDetailModal';
 import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/components/ui/Toast';
 import { getStatusColorBacklog, getPriorityColor } from '@/lib/utils';
 
 interface BacklogViewProps {
@@ -50,10 +51,20 @@ const TaskItem = ({
     }
   };
 
+  const handleRowKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.key === 'Enter' || e.key === ' ') && !isEditing && !showMenu) {
+      e.preventDefault();
+      onClick?.(item);
+    }
+  };
+
   return (
     <div
       className="flex items-center justify-between p-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors group cursor-pointer relative"
       onClick={handleRowClick}
+      onKeyDown={handleRowKeyDown}
+      tabIndex={0}
+      role="button"
     >
       <div className="flex items-center space-x-3 flex-1">
         {item.status === 'Done' ? (
@@ -173,6 +184,7 @@ const TaskItem = ({
 
 export default function BacklogView({ tasks, onTaskCreate, onTaskUpdate, onTaskDelete, projectMemberIds = [] }: BacklogViewProps) {
   const { users: allUsers, currentUser } = useAuth();
+  const { showToast } = useToast();
   
   // Filter users to only include project members
   const users = projectMemberIds.length > 0 
@@ -275,7 +287,7 @@ export default function BacklogView({ tasks, onTaskCreate, onTaskUpdate, onTaskD
                   incomplete.forEach(t => {
                     onTaskUpdate && onTaskUpdate({ ...t, status: 'To Do' });
                   });
-                  alert('Sprint completed! All incomplete tasks have been moved to the backlog.');
+                  showToast({ type: 'success', message: 'Sprint completed! All incomplete tasks have been moved to the backlog.' });
                 }}
               >
                 Complete sprint

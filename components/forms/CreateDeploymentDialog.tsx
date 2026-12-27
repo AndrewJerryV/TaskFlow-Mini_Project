@@ -7,6 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { CustomSelect } from '@/components/ui/CustomSelect';
 import { db } from '@/lib/db';
 import { apiFetch } from '@/lib/api/fetchWithSupabase';
+import { useToast } from '@/components/ui/Toast';
 
 interface CreateDeploymentDialogProps {
     isOpen: boolean;
@@ -23,6 +24,7 @@ export function CreateDeploymentDialog({ isOpen, onClose, currentProjectId, onDe
     const [tasks, setTasks] = useState<Task[]>([]);
     const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const { showToast } = useToast();
 
     const { currentUser } = useAuth();
 
@@ -82,7 +84,7 @@ export function CreateDeploymentDialog({ isOpen, onClose, currentProjectId, onDe
             setSelectedTaskIds(new Set());
         } catch (error: any) {
             console.error('Error creating deployment:', error);
-            alert(error.message || 'Failed to create deployment');
+            showToast({ type: 'error', message: error.message || 'Failed to create deployment' });
         } finally {
             setIsSubmitting(false);
         }
