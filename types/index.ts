@@ -102,6 +102,23 @@ export interface Task {
   tags: string[];
   isPrivate?: boolean;
   dependencies?: string[]; // Array of task IDs this task depends on
+  // Jira Cloud parity extension fields (optional, backward compatible)
+  issueType?: string;
+  epicId?: string | null;
+  parentId?: string | null;
+  resolution?: string | null;
+  storyPoints?: number | null;
+  reporterId?: string | null;
+  fixVersion?: string | null;
+  affectedVersion?: string | null;
+  components?: string[];
+  environment?: string | null;
+  securityLevelId?: string | null;
+  rank?: number | null;
+  originalEstimateMinutes?: number | null;
+  remainingEstimateMinutes?: number | null;
+  sprintId?: string | null;
+  customFields?: Record<string, unknown>;
 }
 
 

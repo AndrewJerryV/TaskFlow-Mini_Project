@@ -28,11 +28,29 @@ import { isDemoMode } from '@/lib/demo-db';
 import { db } from '@/lib/db';
 
 // Nav Items definition
-const NAV_ITEMS = ['Recommendations', 'Summary', 'Backlog', 'Board', 'Timeline', 'Code', 'Pages', 'Deployments', 'Calendar', 'Reports', 'Time Tracking', 'Chat', 'Forms', 'Shortcuts'] as const;
+const CORE_NAV_ITEMS = ['Recommendations', 'Summary', 'Backlog', 'Board', 'Timeline', 'Code', 'Pages', 'Deployments', 'Calendar', 'Reports', 'Time Tracking', 'Chat', 'Forms', 'Shortcuts'] as const;
+const JIRA_NAV_ITEMS = [
+    'Jira Board', 'Sprints', 'Plans', 'Workflows', 'JQL Search', 'Dashboards',
+    'Issue Details', 'Hierarchy', 'Fields & Types', 'Agents', 'Service Desk', 'Governance'
+] as const;
+const NAV_ITEMS = [...CORE_NAV_ITEMS, ...JIRA_NAV_ITEMS] as const;
 type Tab = typeof NAV_ITEMS[number];
 
 import MLTaskRecommendations from '@/components/MLTaskRecommendations';
 import { calculateAge } from '@/lib/utils';
+import SprintBoardView from '@/components/jira/SprintBoardView';
+import SprintBacklogView from '@/components/jira/SprintBacklogView';
+import PlansView from '@/components/jira/PlansView';
+import WorkflowEditorView from '@/components/jira/WorkflowEditorView';
+import JqlSearchView from '@/components/jira/JqlSearchView';
+import DashboardsView from '@/components/jira/DashboardsView';
+import IssueFieldsTab from '@/components/jira/IssueFieldsTab';
+import IssueFieldsPanel from '@/components/jira/IssueFieldsPanel';
+import IssueHierarchyView from '@/components/jira/IssueHierarchyView';
+import WorkItemTypesSettings from '@/components/jira/WorkItemTypesSettings';
+import AgentsView from '@/components/jira/AgentsView';
+import ServiceDeskView from '@/components/jira/ServiceDeskView';
+import AdminGovernanceView from '@/components/jira/AdminGovernanceView';
 
 export default function ProjectPage() {
     const params = useParams();
@@ -517,7 +535,24 @@ export default function ProjectPage() {
             <div className="border-b border-gray-200 dark:border-gray-700 px-6 bg-gray-50/50 dark:bg-gray-800/50">
                 <nav className="flex space-x-6 -mb-px">
                     <div className="flex space-x-6 overflow-x-auto no-scrollbar">
-                        {NAV_ITEMS.map((item) => (
+                        {CORE_NAV_ITEMS.map((item) => (
+                            <button
+                                key={item}
+                                onClick={() => handleTabChange(item)}
+                                className={`py-3 text-sm font-medium transition-colors border-b-2 whitespace-nowrap relative ${activeTab === item
+                                    ? 'border-blue-600 text-blue-600 dark:text-blue-400'
+                                    : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:border-gray-300 dark:hover:border-gray-600'
+                                    }`}
+                            >
+                                <span className="flex items-center gap-1.5">
+                                    {item}
+                                </span>
+                            </button>
+                        ))}
+                        <div className="flex items-center px-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-500 dark:text-indigo-400 whitespace-nowrap border-l border-gray-300 dark:border-gray-600">
+                            Jira Cloud
+                        </div>
+                        {JIRA_NAV_ITEMS.map((item) => (
                             <button
                                 key={item}
                                 onClick={() => handleTabChange(item)}
@@ -587,6 +622,20 @@ export default function ProjectPage() {
                 {activeTab === 'Shortcuts' && (
                     <ShortcutsView projectId={id} />
                 )}
+
+                {/* Jira Cloud parity views */}
+                {activeTab === 'Jira Board' && <SprintBoardView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Sprints' && <SprintBacklogView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Plans' && <PlansView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Workflows' && <WorkflowEditorView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'JQL Search' && <JqlSearchView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Dashboards' && <DashboardsView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Issue Details' && <IssueFieldsTab projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Hierarchy' && <IssueHierarchyView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Fields & Types' && <WorkItemTypesSettings projectId={id} />}
+                {activeTab === 'Agents' && <AgentsView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Service Desk' && <ServiceDeskView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Governance' && <AdminGovernanceView projectId={id} />}
             </div>
 
             {/* Invite Team Member Modal */}

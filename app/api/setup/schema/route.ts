@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardSetupRequest, getErrorMessage, runManagementQuery } from '@/lib/setup-guard';
+import { JIRA_SCHEMA_SQL } from '@/lib/jira-schema';
 
 const TASKFLOW_SCHEMA_SQL = `
 create extension if not exists pgcrypto;
@@ -307,15 +308,20 @@ export async function POST(request: Request) {
     if (check.ok && Array.isArray(check.result?.result) && check.result.result[0]) {
       const tableExists = Number(check.result.result[0].table_exists);
       if (tableExists === 1) {
+        const ext = await runManagementQuery(projectRef, accessToken, JIRA_SCHEMA_SQL, false);
         return NextResponse.json({
-          ok: true,
+          ok: ext.ok,
           skipped: true,
-          message: 'Schema application skipped: public.users table already exists. No changes made.'
+          upgraded: ext.ok,
+          error: ext.ok ? undefined : ext.message,
+          message: ext.ok
+            ? 'Base schema already present; Jira parity extension applied idempotently.'
+            : 'Jira parity extension could not be applied.',
         });
       }
     }
 
-    const response = await runManagementQuery(projectRef, accessToken, TASKFLOW_SCHEMA_SQL, false);
+    const response = await runManagementQuery(projectRef, accessToken, TASKFLOW_SCHEMA_SQL + JIRA_SCHEMA_SQL, false);
 
     if (!response.ok) {
       return NextResponse.json(
@@ -348,6 +354,28 @@ export async function POST(request: Request) {
         'deployment_tasks',
         'time_entries',
         'otps',
+        'jira_issue_types',
+        'jira_custom_fields',
+        'jira_field_values',
+        'jira_workflow_schemes',
+        'jira_automation_rules',
+        'jira_sprints',
+        'jira_board_configs',
+        'jira_saved_filters',
+        'jira_dashboards',
+        'jira_releases',
+        'jira_goals',
+        'jira_capacity_allocations',
+        'jira_permission_schemes',
+        'jira_security_levels',
+        'jira_audit_logs',
+        'jira_agents',
+        'jira_agent_sessions',
+        'jira_webhooks',
+        'jira_service_requests',
+        'jira_ideas',
+        'jira_project_templates',
+        'jira_mcp_tokens',
       ],
     });
   } catch (error) {

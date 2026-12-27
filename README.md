@@ -46,6 +46,28 @@ Inside a project, the current UI includes:
 
 ## Main Features
 
+### Jira Cloud Parity (new)
+
+TaskFlow now ships a Jira Cloud feature parity layer across every project workspace:
+
+| Area | What's included |
+| --- | --- |
+| Work items | Issue types (Epic/Story/Task/Bug/Subtask/Incident/Service Request + custom), hierarchy & subtasks, resolutions, named link types, checklists, reporter, fix/affected versions, components, environment, estimates, security levels, bulk edit/transition/delete |
+| Custom fields | 12 field types incl. user pickers, selects, labels, and **formula fields** with a safe expression engine (no `eval`) |
+| Boards & sprints | Multiple boards per project, configurable columns with status mapping, WIP limits, swimlanes (assignee/epic/type/priority/label), real sprints with goals/dates/start/complete + rollover, ranked backlog, backlog & board insights (commitment, issue-type breakdown, progress, burndown, needs-attention, epic progress) |
+| Planning | Cross-project roadmap/Plans, Program Board, weekly **capacity planning** with overallocation flags, dependency risk map, **scenario sandbox** with commit, releases (single/cross-space), Goals/OKRs with progress rollups |
+| Workflows | Visual + text workflow editor, statuses/transitions with conditions/validators/post-functions, publish, transition validation endpoint |
+| Automation | No-code rules (triggers/conditions/actions incl. agent calls), natural-language rule generation, manual run, execution audit log |
+| Search | **JQL** engine (operators, functions, ORDER BY, live syntax highlighting, autocomplete, error checking), plain-language → JQL, saved/shared filters, CSV export |
+| Reporting | Gadget dashboards (private/shared/system), 17 built-in reports (burndown, burnup, velocity, CFD, control chart, created-vs-resolved, statistics, work distribution, DORA metrics, forecast, traffic light), Space Insights with natural-language chart creation and AI summaries, native SVG charts |
+| Governance | Permission schemes matrix, issue security levels, guest access, SSO/SAML/SCIM & data-residency settings, audit trail, outbound webhooks (HMAC-signed), MCP tokens |
+| AI agents | Agent registry (Rovo/Claude/Copilot/Cursor/Replit/Figma/custom), assign agents to work items, session feed with human review/approve/reject, Jira Planner, work readiness checker |
+| Service & product | Service desk (queues, SLA countdown/breach, request types, customer portal), Product Discovery ideas with scoring, project templates gallery, mobile preview |
+
+API surface: `/api/jira/*` (work-items, config, sprints, boards, plans, workflows, search, dashboards, admin, agents), `/api/mcp` (JSON-RPC MCP server with token auth), `/api/webhooks/jira` (HMAC-verified inbound events feeding automation).
+
+Existing Supabase projects are upgraded idempotently — re-run setup, or POST once to `/api/setup/upgrade` with a Supabase access token, and the `jira_*` tables/columns are created without touching existing data.
+
 ### Authentication and Access
 
 - Email/password sign-up and sign-in

@@ -1,5 +1,6 @@
 import { Project, Task, User, ActivityLog, Message, Comment, Form, FormResponse, Document, Notification, Deployment, TimeEntry } from '@/types';
 import { analyzeWellness, assignTaskWithEngine } from './ml-engine';
+import { handleDemoJira } from './demo-jira';
 
 export function isDemoMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -1525,6 +1526,12 @@ export async function handleDemoApiRequest(url: string, init?: RequestInit): Pro
       return {};
     }
   };
+
+  // ─── Jira Cloud parity endpoints (demo store) ───
+  if (path.startsWith('/api/jira/')) {
+    const [demoTasks, demoUsers] = await Promise.all([db.getTasks(), db.getUsers()]);
+    return handleDemoJira(path, method, readBody(), demoTasks || [], demoUsers || []);
+  }
 
   // ─── AI assignment ───
   if (path === '/api/ai/assign') {
