@@ -2,16 +2,12 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Project, Task, Status } from '@/types';
-import { TaskBoard } from '@/components/TaskBoard';
+import { Project, Task } from '@/types';
 import SummaryView from '@/components/SummaryView';
-import BacklogView from '@/components/BacklogView';
-import TimelineView from '@/components/TimelineView';
 import ChatView from '@/components/ChatView';
 import PagesView from '@/components/PagesView';
 import DeploymentsView from '@/components/DeploymentsView';
 import CalendarView from '@/components/CalendarView';
-import ReportsView from '@/components/ReportsView';
 import TimeTrackingView from '@/components/TimeTrackingView';
 import ShortcutsView from '@/components/ShortcutsView';
 import FormsView from '@/components/FormsView';
@@ -28,9 +24,9 @@ import { isDemoMode } from '@/lib/demo-db';
 import { db } from '@/lib/db';
 
 // Nav Items definition
-const CORE_NAV_ITEMS = ['Recommendations', 'Summary', 'Backlog', 'Board', 'Timeline', 'Code', 'Pages', 'Deployments', 'Calendar', 'Reports', 'Time Tracking', 'Chat', 'Forms', 'Shortcuts'] as const;
+const CORE_NAV_ITEMS = ['Recommendations', 'Summary', 'Board', 'Backlog', 'Code', 'Pages', 'Deployments', 'Calendar', 'Time Tracking', 'Chat', 'Forms', 'Shortcuts'] as const;
 const JIRA_NAV_ITEMS = [
-    'Jira Board', 'Sprints', 'Plans', 'Workflows', 'JQL Search', 'Dashboards',
+    'Plans', 'Workflows', 'JQL Search', 'Dashboards',
     'Issue Details', 'Hierarchy', 'Fields & Types', 'Agents', 'Service Desk', 'Governance'
 ] as const;
 const NAV_ITEMS = [...CORE_NAV_ITEMS, ...JIRA_NAV_ITEMS] as const;
@@ -263,24 +259,6 @@ export default function ProjectPage() {
             supabase.removeChannel(membersChannel);
         };
     }, [id, currentUser?.id, fetchData]);
-
-    const handleTaskMove = async (taskId: string, newStatus: Status) => {
-        // Optimistic update
-        const oldTasks = [...tasks];
-        setTasks(prev => prev.map(t => t.id == taskId ? { ...t, status: newStatus } : t));
-
-        try {
-            const updatedTask = await db.updateTask(taskId, { status: newStatus }, currentUser?.id);
-            if (!updatedTask) {
-                throw new Error('Failed to update task');
-            }
-            setTasks(prev => prev.map(t => t.id == taskId ? updatedTask : t));
-        } catch (err: any) {
-            console.error("Failed to update task", err);
-            showToast({ type: 'error', message: err.message || "Failed to update task" });
-            setTasks(oldTasks); // Revert
-        }
-    };
 
     const handleTaskUpdate = async (updatedTask: Task) => {
         const previousTask = tasks.find(t => t.id === updatedTask.id);
@@ -571,7 +549,7 @@ export default function ProjectPage() {
             </div>
 
             {/* Main Content Area */}
-            <div className={`flex-1 bg-gray-50/30 dark:bg-gray-900 ${activeTab === 'Chat' || activeTab === 'Forms' || activeTab === 'Pages' || activeTab === 'Calendar' || activeTab === 'Deployments' || activeTab === 'Timeline' ? 'overflow-hidden' : 'overflow-auto p-6'}`}>
+            <div className={`flex-1 bg-gray-50/30 dark:bg-gray-900 ${activeTab === 'Chat' || activeTab === 'Forms' || activeTab === 'Pages' || activeTab === 'Calendar' || activeTab === 'Deployments' ? 'overflow-hidden' : 'overflow-auto p-6'}`}>
                 <CreateTaskDialog
                     isOpen={isCreateTaskOpen}
                     onClose={() => setIsCreateTaskOpen(false)}
@@ -581,10 +559,10 @@ export default function ProjectPage() {
 
                 {activeTab === 'Recommendations' && <MLTaskRecommendations tasks={tasks} projectId={id} users={users} currentUser={currentUser} onTaskUpdate={handleTaskUpdate} />}
                 {activeTab === 'Summary' && <SummaryView tasks={tasks} projectId={id} currentUser={currentUser} />}
-                {activeTab === 'Backlog' && <BacklogView tasks={tasks} onTaskCreate={() => setIsCreateTaskOpen(true)} onTaskUpdate={handleTaskUpdate} onTaskDelete={handleTaskDelete} projectMemberIds={projectMembers} />}
 
-                {activeTab === 'Board' && <TaskBoard tasks={tasks} onTaskMove={handleTaskMove} />}
-                {activeTab === 'Timeline' && <TimelineView tasks={tasks} projectMemberIds={projectMembers} />}
+                {/* Board & Backlog use the Jira-style views (configurable columns, WIP limits, sprints) */}
+                {activeTab === 'Board' && <SprintBoardView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
+                {activeTab === 'Backlog' && <SprintBacklogView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} onTaskCreate={() => setIsCreateTaskOpen(true)} onTaskDelete={handleTaskDelete} />}
                 <div className={activeTab === 'Chat' ? 'flex h-full min-h-0 flex-col' : 'hidden h-full min-h-0'}>
                     <ChatView projectId={id} projectMemberIds={projectMembers} />
                 </div>
@@ -607,10 +585,6 @@ export default function ProjectPage() {
                     <CalendarView projectId={id} tasks={tasks} />
                 )}
 
-                {activeTab === 'Reports' && (
-                    <ReportsView projectId={id} tasks={tasks} />
-                )}
-
                 {activeTab === 'Time Tracking' && (
                     <TimeTrackingView projectId={id} tasks={tasks} />
                 )}
@@ -624,8 +598,6 @@ export default function ProjectPage() {
                 )}
 
                 {/* Jira Cloud parity views */}
-                {activeTab === 'Jira Board' && <SprintBoardView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
-                {activeTab === 'Sprints' && <SprintBacklogView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
                 {activeTab === 'Plans' && <PlansView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
                 {activeTab === 'Workflows' && <WorkflowEditorView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}
                 {activeTab === 'JQL Search' && <JqlSearchView projectId={id} tasks={tasks} users={users} onRefresh={fetchData} />}

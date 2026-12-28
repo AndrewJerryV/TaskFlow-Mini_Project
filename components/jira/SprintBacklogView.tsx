@@ -6,11 +6,11 @@ import { jiraRequest } from '@/lib/jira-client';
 import { useToast } from '@/components/ui/Toast';
 import { Activity, Calendar, ChevronDown, ChevronUp, Layers, PlayCircle, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
 
-interface Props { projectId: string; tasks?: Task[]; users?: User[]; onRefresh?: () => void }
+interface Props { projectId: string; tasks?: Task[]; users?: User[]; onRefresh?: () => void; onTaskCreate?: () => void; onTaskDelete?: (taskId: string) => void }
 
 interface SprintRow { id: string; name: string; goal?: string; startDate?: string; endDate?: string; state: string }
 
-export default function SprintBacklogView({ projectId, tasks = [], users = [], onRefresh }: Props) {
+export default function SprintBacklogView({ projectId, tasks = [], users = [], onRefresh, onTaskCreate, onTaskDelete }: Props) {
   const { showToast } = useToast();
   const [sprints, setSprints] = useState<SprintRow[]>([]);
   const [sprintItems, setSprintItems] = useState<Array<{ sprintId: string; taskId: string; rank: number }>>([]);
@@ -109,10 +109,15 @@ export default function SprintBacklogView({ projectId, tasks = [], users = [], o
       <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg">
         <div className="flex items-center justify-between px-4 py-2 border-b border-gray-200 dark:border-gray-700">
           <div className="flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200"><Layers size={15} /> Backlog ({backlogTasks.length})</div>
+          <div className="flex items-center gap-2">
+          {onTaskCreate && (
+            <button onClick={onTaskCreate} className="inline-flex items-center gap-1 text-xs rounded bg-indigo-600 text-white px-2 py-1 hover:bg-indigo-700"><Plus size={12} /> Create issue</button>
+          )}
           <button onClick={() => setShowInsights((v) => !v)} className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-300">
             <Activity size={13} /> {showInsights ? 'Hide insights' : 'Show insights'}
             {showInsights ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
+          </div>
         </div>
         <div className="p-2">
           {backlogTasks.length === 0 && <div className="text-sm text-gray-500 dark:text-gray-400 p-3">Backlog is empty.</div>}
@@ -132,6 +137,9 @@ export default function SprintBacklogView({ projectId, tasks = [], users = [], o
                   <option value="">Add to sprint…</option>
                   {otherSprints.map((s) => <option key={s.id} value={s.id}>{s.name}{s.state === 'active' ? ' (active)' : ''}</option>)}
                 </select>
+                {onTaskDelete && (
+                  <button onClick={() => onTaskDelete(t.id)} className="text-gray-400 hover:text-red-500" title="Delete issue"><Trash2 size={13} /></button>
+                )}
               </div>
             );
           })}
