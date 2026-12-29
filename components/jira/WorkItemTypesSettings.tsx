@@ -77,7 +77,7 @@ export default function WorkItemTypesSettings({ projectId }: Props) {
           <select value={newType.kind} onChange={(e) => setNewType({ ...newType, kind: e.target.value })} className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 text-sm px-2 py-1.5">
             {['custom', 'epic', 'story', 'task', 'bug', 'subtask', 'incident', 'service_request'].map((k) => <option key={k}>{k}</option>)}
           </select>
-          <button disabled={!newType.name.trim()} onClick={() => { saveEntity('issueType', { ...newType, isSubtask: newType.kind === 'subtask', isEpic: newType.kind === 'epic' }); setNewType({ name: '', kind: 'custom', color: '#6366f1' }); }} className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700 disabled:opacity-50"><Plus size={13} /> Add</button>
+          <button disabled={!newType.name.trim()} onClick={() => { saveEntity('issueType', { ...newType, isSubtask: newType.kind === 'subtask', isEpic: newType.kind === 'epic' }); setNewType({ name: '', kind: 'custom', color: '#6366f1' }); }} className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700 disabled:opacity-50"><Plus size={13} /> Add</button>
         </div>
       </div>
 
@@ -90,7 +90,7 @@ export default function WorkItemTypesSettings({ projectId }: Props) {
             <div key={f.id} className="flex items-center gap-2 text-sm">
               <span className="flex-1 text-gray-800 dark:text-gray-100">{f.name}</span>
               <span className="text-xs rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-1.5">{f.fieldType}</span>
-              {f.formula && <span className="text-xs font-mono text-indigo-600 dark:text-indigo-300 truncate max-w-[200px]">{f.formula}</span>}
+              {f.formula && <span className="text-xs font-mono text-blue-600 dark:text-blue-300 truncate max-w-[200px]">{f.formula}</span>}
               <button onClick={() => deleteEntity('customField', f.id!)} className="text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
             </div>
           ))}
@@ -121,12 +121,12 @@ export default function WorkItemTypesSettings({ projectId }: Props) {
             <button
               disabled={!newField.name.trim()}
               onClick={() => { saveEntity('customField', { name: newField.name, fieldType: newField.fieldType, config: newField.config, formula: newField.formula || null }); setNewField({ name: '', fieldType: 'text', config: {} }); }}
-              className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700 disabled:opacity-50"
             ><Save size={13} /> Create field</button>
           </div>
           <div className="text-xs text-gray-500 dark:text-gray-400 space-y-1">
             <div className="flex items-start gap-1"><TriangleAlert size={12} className="mt-0.5 shrink-0" /> Formula fields compute per work item, e.g. {'{budget} - {spent}'} or daysBetween({'{dueDate}'}, now()).</div>
-            {formulaPreview && <div className="font-mono text-indigo-600 dark:text-indigo-300">{formulaPreview}</div>}
+            {formulaPreview && <div className="font-mono text-blue-600 dark:text-blue-300">{formulaPreview}</div>}
             <div>Supported functions: min, max, round, abs, floor, ceil, daysBetween, if(cond, a, b), now.</div>
           </div>
         </div>
@@ -177,7 +177,7 @@ export default function WorkItemTypesSettings({ projectId }: Props) {
               </label>
             ))}
           </div>
-          <button disabled={!newLevel.name.trim()} onClick={() => { saveEntity('securityLevel', { ...newLevel }); setNewLevel({ name: '', description: '', allowedRoles: ['Admin'] }); }} className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700 disabled:opacity-50"><Plus size={13} /> Add</button>
+          <button disabled={!newLevel.name.trim()} onClick={() => { saveEntity('securityLevel', { ...newLevel }); setNewLevel({ name: '', description: '', allowedRoles: ['Admin'] }); }} className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700 disabled:opacity-50"><Plus size={13} /> Add</button>
         </div>
       </div>
     </div>

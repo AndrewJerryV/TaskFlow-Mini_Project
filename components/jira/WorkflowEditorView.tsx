@@ -84,7 +84,7 @@ export default function WorkflowEditorView({ projectId, tasks = [], onRefresh }:
     <div className="space-y-4 max-w-6xl">
       <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm border-b-2 ${tab === t ? 'border-indigo-600 text-indigo-600 dark:text-indigo-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm border-b-2 ${tab === t ? 'border-blue-600 text-blue-600 dark:text-blue-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
         ))}
       </div>
 
@@ -98,7 +98,7 @@ export default function WorkflowEditorView({ projectId, tasks = [], onRefresh }:
               {selected.published ? 'Unpublish' : 'Publish'}
             </button>
             <button onClick={() => setDiagram((v) => !v)} className="text-sm px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200">{diagram ? 'Text view' : 'Diagram view'}</button>
-            <button disabled={busy} onClick={() => persistWorkflow(selected)} className="text-sm px-3 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">Save & publish</button>
+            <button disabled={busy} onClick={() => persistWorkflow(selected)} className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">Save & publish</button>
             <span className="text-xs text-gray-500">Affected projects: this project</span>
           </div>
 
@@ -200,9 +200,9 @@ export default function WorkflowEditorView({ projectId, tasks = [], onRefresh }:
                   } catch (e: any) { showToast?.({ type: 'error', message: e?.message }); }
                   finally { setBusy(false); }
                 }}
-                className="rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700 disabled:opacity-50"
+                className="rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700 disabled:opacity-50"
               >Generate rule</button>
-              <button disabled={busy} onClick={runAutomation} className="inline-flex items-center gap-1 rounded border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-sm px-3 py-2"><Play size={13} /> Run all rules</button>
+              <button disabled={busy} onClick={runAutomation} className="inline-flex items-center gap-1 rounded border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 text-sm px-3 py-2"><Play size={13} /> Run all rules</button>
             </div>
           </div>
 
@@ -212,7 +212,7 @@ export default function WorkflowEditorView({ projectId, tasks = [], onRefresh }:
               {rules.length === 0 && <div className="text-sm text-gray-500 p-2">No rules yet — generate one above.</div>}
               {rules.map((r) => (
                 <div key={r.id} className="flex flex-wrap items-center gap-2 text-sm rounded px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                  <Bot size={14} className="text-indigo-500" />
+                  <Bot size={14} className="text-blue-500" />
                   <span className="font-medium text-gray-800 dark:text-gray-100">{r.name}</span>
                   <span className="text-xs text-gray-500">trigger: {String(r.trigger?.type || 'manual')}</span>
                   <span className="text-xs text-gray-500">{(r.conditions || []).length} conditions · {(r.actions || []).length} actions</span>

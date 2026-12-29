@@ -18,7 +18,12 @@ import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import VideoRoom from '@/components/VideoRoom';
 import { useAuth } from '@/contexts/AuthContext';
-import { Video, Folder, FileText, BarChart3, Plus, UserPlus, Check, Rocket, Calendar, PieChart } from 'lucide-react';
+import {
+    Video, Folder, FileText, BarChart3, Plus, UserPlus, Check, Rocket, Calendar, PieChart,
+    Sparkles, Columns3, Layers, Clock, MessageSquare, ClipboardList, Link2,
+    Map as MapIcon, Workflow, Search, FileSearch, ListTree, Settings2, Bot, LifeBuoy, Shield,
+    type LucideIcon,
+} from 'lucide-react';
 import { getSupabase } from '@/lib/supabase';
 import { isDemoMode } from '@/lib/demo-db';
 import { db } from '@/lib/db';
@@ -31,6 +36,71 @@ const JIRA_NAV_ITEMS = [
 ] as const;
 const NAV_ITEMS = [...CORE_NAV_ITEMS, ...JIRA_NAV_ITEMS] as const;
 type Tab = typeof NAV_ITEMS[number];
+
+const TAB_ICONS: Record<string, LucideIcon> = {
+    Recommendations: Sparkles,
+    Summary: PieChart,
+    Board: Columns3,
+    Backlog: Layers,
+    Code: Folder,
+    Pages: FileText,
+    Deployments: Rocket,
+    Calendar,
+    'Time Tracking': Clock,
+    Chat: MessageSquare,
+    Forms: ClipboardList,
+    Shortcuts: Link2,
+    Plans: MapIcon,
+    Workflows: Workflow,
+    'JQL Search': Search,
+    Dashboards: BarChart3,
+    'Issue Details': FileSearch,
+    Hierarchy: ListTree,
+    'Fields & Types': Settings2,
+    Agents: Bot,
+    'Service Desk': LifeBuoy,
+    Governance: Shield,
+};
+
+const TAB_META: Record<string, { title: string; desc: string }> = {
+    Recommendations: { title: 'Recommendations', desc: 'ML-ranked focus, bottlenecks and quick wins for this project.' },
+    Summary: { title: 'Summary', desc: 'Project health, workload and activity at a glance.' },
+    Board: { title: 'Board', desc: 'Jira-style board with configurable columns, swimlanes and WIP limits.' },
+    Backlog: { title: 'Backlog', desc: 'Ranked backlog, sprints and sprint insights.' },
+    Code: { title: 'Code', desc: 'Linked repositories with live issues and pull requests.' },
+    Pages: { title: 'Pages', desc: 'Project documentation and files.' },
+    Deployments: { title: 'Deployments', desc: 'Release history and deployment tracking.' },
+    Calendar: { title: 'Calendar', desc: 'Due dates, meetings and milestones.' },
+    'Time Tracking': { title: 'Time Tracking', desc: 'Timers, logs and time reports.' },
+    Chat: { title: 'Chat', desc: 'Project channel and direct messages.' },
+    Forms: { title: 'Forms', desc: 'Build forms and collect responses.' },
+    Shortcuts: { title: 'Shortcuts', desc: 'Quick links for this project.' },
+    Plans: { title: 'Plans', desc: 'Cross-team roadmap, capacity, releases and goals.' },
+    Workflows: { title: 'Workflows & Automation', desc: 'Status workflows, automation rules and approvals.' },
+    'JQL Search': { title: 'Search (JQL)', desc: 'Query work items with JQL or plain language.' },
+    Dashboards: { title: 'Dashboards & Reports', desc: 'Gadget dashboards and built-in reports.' },
+    'Issue Details': { title: 'Issue Details', desc: 'Full field editor for the selected work item.' },
+    Hierarchy: { title: 'Hierarchy', desc: 'Epic → story → subtask tree with bulk actions.' },
+    'Fields & Types': { title: 'Fields & Types', desc: 'Issue types, custom and formula fields, security levels.' },
+    Agents: { title: 'AI Agents', desc: 'Agent directory, sessions and human approvals.' },
+    'Service Desk': { title: 'Service Desk', desc: 'Queues, SLAs, discovery ideas and templates.' },
+    Governance: { title: 'Governance', desc: 'Permissions, audit trail, webhooks and MCP tokens.' },
+};
+
+function TabButton({ label, icon: Icon, active, onClick }: { label: string; icon?: LucideIcon; active: boolean; onClick: () => void }) {
+    return (
+        <button
+            onClick={onClick}
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${active
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
+                }`}
+        >
+            {Icon ? <Icon size={14} /> : null}
+            {label}
+        </button>
+    );
+}
 
 import MLTaskRecommendations from '@/components/MLTaskRecommendations';
 import { calculateAge } from '@/lib/utils';
@@ -510,46 +580,35 @@ export default function ProjectPage() {
             </div>
 
             {/* Tabs */}
-            <div className="border-b border-gray-200 dark:border-gray-700 px-6 bg-gray-50/50 dark:bg-gray-800/50">
-                <nav className="flex space-x-6 -mb-px">
-                    <div className="flex space-x-6 overflow-x-auto no-scrollbar">
-                        {CORE_NAV_ITEMS.map((item) => (
-                            <button
-                                key={item}
-                                onClick={() => handleTabChange(item)}
-                                className={`py-3 text-sm font-medium transition-colors border-b-2 whitespace-nowrap relative ${activeTab === item
-                                    ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                                    : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:border-gray-300 dark:hover:border-gray-600'
-                                    }`}
-                            >
-                                <span className="flex items-center gap-1.5">
-                                    {item}
-                                </span>
-                            </button>
-                        ))}
-                        <div className="flex items-center px-2 text-[10px] font-semibold uppercase tracking-wider text-indigo-500 dark:text-indigo-400 whitespace-nowrap border-l border-gray-300 dark:border-gray-600">
-                            Jira Cloud
-                        </div>
-                        {JIRA_NAV_ITEMS.map((item) => (
-                            <button
-                                key={item}
-                                onClick={() => handleTabChange(item)}
-                                className={`py-3 text-sm font-medium transition-colors border-b-2 whitespace-nowrap relative ${activeTab === item
-                                    ? 'border-blue-600 text-blue-600 dark:text-blue-400'
-                                    : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 hover:border-gray-300 dark:hover:border-gray-600'
-                                    }`}
-                            >
-                                <span className="flex items-center gap-1.5">
-                                    {item}
-                                </span>
-                            </button>
-                        ))}
-                    </div>
+            <div className="sticky top-0 z-20 border-b border-gray-200 dark:border-gray-700 bg-white/95 dark:bg-gray-900/95 backdrop-blur px-4 py-2">
+                <nav className="flex flex-wrap items-center gap-1">
+                    {CORE_NAV_ITEMS.map((item) => (
+                        <TabButton key={item} label={item} icon={TAB_ICONS[item]} active={activeTab === item} onClick={() => handleTabChange(item)} />
+                    ))}
+                    <span className="mx-1.5 hidden items-center rounded-full bg-blue-50 dark:bg-blue-900/30 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400 sm:inline-flex">
+                        Jira Cloud
+                    </span>
+                    {JIRA_NAV_ITEMS.map((item) => (
+                        <TabButton key={item} label={item} icon={TAB_ICONS[item]} active={activeTab === item} onClick={() => handleTabChange(item)} />
+                    ))}
                 </nav>
             </div>
 
             {/* Main Content Area */}
             <div className={`flex-1 bg-gray-50/30 dark:bg-gray-900 ${activeTab === 'Chat' || activeTab === 'Forms' || activeTab === 'Pages' || activeTab === 'Calendar' || activeTab === 'Deployments' ? 'overflow-hidden' : 'overflow-auto p-6'}`}>
+                {activeTab !== 'Chat' && TAB_META[activeTab] && (
+                    <header className="mb-4">
+                        <div className="flex items-center gap-2">
+                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600/10 text-blue-600 dark:text-blue-400">
+                                {TAB_ICONS[activeTab] ? React.createElement(TAB_ICONS[activeTab], { size: 16 }) : null}
+                            </span>
+                            <div>
+                                <h1 className="text-lg font-bold leading-tight text-gray-900 dark:text-gray-100">{TAB_META[activeTab].title}</h1>
+                                <p className="text-xs text-gray-500 dark:text-gray-400">{TAB_META[activeTab].desc}</p>
+                            </div>
+                        </div>
+                    </header>
+                )}
                 <CreateTaskDialog
                     isOpen={isCreateTaskOpen}
                     onClose={() => setIsCreateTaskOpen(false)}

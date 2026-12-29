@@ -5,6 +5,7 @@ import type { Task, User } from '@/types';
 import { jiraRequest } from '@/lib/jira-client';
 import { useToast } from '@/components/ui/Toast';
 import { Activity, Calendar, ChevronDown, ChevronUp, Layers, PlayCircle, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
+import { TypeIcon, KeyBadge, PriorityChip, Avatar, DueChip } from './ui';
 
 interface Props { projectId: string; tasks?: Task[]; users?: User[]; onRefresh?: () => void; onTaskCreate?: () => void; onTaskDelete?: (taskId: string) => void }
 
@@ -78,24 +79,25 @@ export default function SprintBacklogView({ projectId, tasks = [], users = [], o
       </div>
 
       {active && (
-        <div className="bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 rounded-lg p-4">
+        <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-indigo-800 dark:text-indigo-200"><PlayCircle size={16} /> {active.name} (active)</div>
-              {active.goal && <div className="text-xs text-indigo-700 dark:text-indigo-300 mt-0.5 flex items-center gap-1"><Target size={12} /> {active.goal}</div>}
-              <div className="text-[11px] text-indigo-600/70 dark:text-indigo-400/70 mt-0.5 flex items-center gap-1">
+              <div className="flex items-center gap-2 text-sm font-semibold text-blue-800 dark:text-blue-200"><PlayCircle size={16} /> {active.name} (active)</div>
+              {active.goal && <div className="text-xs text-blue-700 dark:text-blue-300 mt-0.5 flex items-center gap-1"><Target size={12} /> {active.goal}</div>}
+              <div className="text-[11px] text-blue-600/70 dark:text-blue-400/70 mt-0.5 flex items-center gap-1">
                 <Calendar size={11} /> {active.startDate || '—'} → {active.endDate || '—'} · {sprintTasks.length} items · {sprintTasks.reduce((s, t) => s + (t.storyPoints ?? 1), 0)} pts
               </div>
             </div>
             <div className="flex gap-2">
-              <button disabled={busy} onClick={() => call({ action: 'complete', sprintId: active.id }, 'Sprint completed — incomplete work moved to backlog')} className="text-sm px-3 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50">Complete sprint</button>
+              <button disabled={busy} onClick={() => call({ action: 'complete', sprintId: active.id }, 'Sprint completed — incomplete work moved to backlog')} className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">Complete sprint</button>
             </div>
           </div>
           <div className="mt-3 space-y-1">
             {sprintTasks.length === 0 && <div className="text-sm text-gray-500 dark:text-gray-400">No items in the active sprint — add from the backlog below.</div>}
             {sprintTasks.map((t, idx) => (
-              <div key={t.id} className="flex items-center gap-2 text-sm bg-white dark:bg-gray-800 rounded border border-gray-200 dark:border-gray-700 px-2 py-1.5">
-                <span className="text-gray-400 text-xs w-6">{idx + 1}</span>
+              <div key={t.id} className="flex items-center gap-2.5 text-sm bg-white dark:bg-gray-800 rounded-md border border-gray-200 dark:border-gray-700 px-2.5 py-2">
+                <TypeIcon type={t.issueType} />
+                <KeyBadge id={t.id} />
                 <span className="flex-1 text-gray-800 dark:text-gray-100 truncate">{t.title}</span>
                 <span className="text-xs text-gray-500 dark:text-gray-400">{t.status}</span>
                 <span className="text-xs rounded-full bg-gray-100 dark:bg-gray-700 px-2">{t.storyPoints ?? 1}</span>
@@ -111,9 +113,9 @@ export default function SprintBacklogView({ projectId, tasks = [], users = [], o
           <div className="flex items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200"><Layers size={15} /> Backlog ({backlogTasks.length})</div>
           <div className="flex items-center gap-2">
           {onTaskCreate && (
-            <button onClick={onTaskCreate} className="inline-flex items-center gap-1 text-xs rounded bg-indigo-600 text-white px-2 py-1 hover:bg-indigo-700"><Plus size={12} /> Create issue</button>
+            <button onClick={onTaskCreate} className="inline-flex items-center gap-1 text-xs rounded bg-blue-600 text-white px-2 py-1 hover:bg-blue-700"><Plus size={12} /> Create issue</button>
           )}
-          <button onClick={() => setShowInsights((v) => !v)} className="inline-flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-300">
+          <button onClick={() => setShowInsights((v) => !v)} className="inline-flex items-center gap-1 text-xs text-blue-600 dark:text-blue-300">
             <Activity size={13} /> {showInsights ? 'Hide insights' : 'Show insights'}
             {showInsights ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
@@ -124,10 +126,14 @@ export default function SprintBacklogView({ projectId, tasks = [], users = [], o
           {backlogTasks.map((t, idx) => {
             const otherSprints = sprints.filter((s) => s.state !== 'completed');
             return (
-              <div key={t.id} className="flex items-center gap-2 text-sm rounded px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                <span className="text-gray-400 text-xs w-6">{idx + 1}</span>
+              <div key={t.id} className="flex items-center gap-2.5 text-sm rounded-md px-2 py-2 hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                <TypeIcon type={t.issueType} />
+                <KeyBadge id={t.id} />
                 <span className="flex-1 text-gray-800 dark:text-gray-100 truncate">{t.title}</span>
-                <span className="text-xs text-gray-500 dark:text-gray-400 hidden sm:inline">{t.priority}</span>
+                <PriorityChip priority={t.priority} />
+                {t.storyPoints != null && <span className="hidden sm:inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700 px-1.5 text-[10px] font-semibold text-gray-600 dark:text-gray-300">{t.storyPoints}</span>}
+                <DueChip dueDate={t.dueDate} done={t.status === 'Done'} />
+                <span className="hidden md:block">{users.find((u) => u.id === t.assigneeId) ? <Avatar name={users.find((u) => u.id === t.assigneeId)!.name} size={20} /> : null}</span>
                 <select
                   disabled={busy || !otherSprints.length}
                   className="text-xs rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-200 px-1 py-0.5"
@@ -176,7 +182,7 @@ export default function SprintBacklogView({ projectId, tasks = [], users = [], o
             {(insights.epicProgress || []).slice(0, 5).map((row: any) => (
               <div key={row.epicId} className="text-sm">
                 <div className="flex justify-between"><span className="truncate mr-2">{row.epic}</span><b>{row.percent}%</b></div>
-                <div className="h-1.5 rounded bg-gray-200 dark:bg-gray-700 mt-1"><div className="h-1.5 rounded bg-indigo-500" style={{ width: `${row.percent}%` }} /></div>
+                <div className="h-1.5 rounded bg-gray-200 dark:bg-gray-700 mt-1"><div className="h-1.5 rounded bg-blue-500" style={{ width: `${row.percent}%` }} /></div>
               </div>
             ))}
           </InsightCard>

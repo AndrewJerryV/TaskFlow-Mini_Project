@@ -92,11 +92,11 @@ export default function IssueHierarchyView({ projectId, tasks = [], users = [], 
     const r = rollup(task.id);
     return (
       <>
-        <div className={`flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/50 ${selected.has(task.id) ? 'bg-indigo-50 dark:bg-indigo-900/30' : ''}`} style={{ paddingLeft: depth * 20 + 8 }}>
+        <div className={`flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/50 ${selected.has(task.id) ? 'bg-blue-50 dark:bg-blue-900/30' : ''}`} style={{ paddingLeft: depth * 20 + 8 }}>
           <button onClick={() => setCollapsed((c) => ({ ...c, [task.id]: !c[task.id] }))} className="text-gray-400">
             {kids.length ? (isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />) : <span className="inline-block w-[14px]" />}
           </button>
-          <input type="checkbox" checked={selected.has(task.id)} onChange={() => toggleSelect(task.id)} className="accent-indigo-600" />
+          <input type="checkbox" checked={selected.has(task.id)} onChange={() => toggleSelect(task.id)} className="accent-blue-600" />
           <span className={`text-[10px] rounded px-1.5 py-0.5 font-medium ${TYPE_COLOR[task.issueType || 'Task'] || TYPE_COLOR.Task}`}>{task.issueType || 'Task'}</span>
           <span className="flex-1 truncate text-gray-800 dark:text-gray-100">{task.title}</span>
           {kids.length > 0 && <span className="text-[11px] text-gray-500">{r.done}/{r.total} done</span>}
@@ -130,7 +130,7 @@ export default function IssueHierarchyView({ projectId, tasks = [], users = [], 
             <option value="">Assignee…</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
-          <button disabled={!selected.size} onClick={() => runBulk('update')} className="rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700 disabled:opacity-50">Apply</button>
+          <button disabled={!selected.size} onClick={() => runBulk('update')} className="rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700 disabled:opacity-50">Apply</button>
           <button disabled={!selected.size} onClick={() => runBulk('delete')} className="rounded border border-red-300 dark:border-red-700 text-red-600 dark:text-red-300 text-sm px-3 py-1.5 disabled:opacity-50">Delete selected</button>
         </div>
         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -142,7 +142,7 @@ export default function IssueHierarchyView({ projectId, tasks = [], users = [], 
             <option value="">Link selected to…</option>
             {tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
           </select>
-          <button disabled={!linkTaskId || !selected.size} onClick={addLink} className="rounded border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-sm px-3 py-1.5 disabled:opacity-50">Link</button>
+          <button disabled={!linkTaskId || !selected.size} onClick={addLink} className="rounded border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 text-sm px-3 py-1.5 disabled:opacity-50">Link</button>
         </div>
       </div>
 

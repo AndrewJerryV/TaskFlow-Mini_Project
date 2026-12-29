@@ -130,7 +130,7 @@ export default function IssueFieldsPanel({ task, users, projectId, onSaved }: Pr
     <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 space-y-4">
       <div className="flex items-center justify-between">
         <div className="text-sm font-semibold text-gray-700 dark:text-gray-200">Work item details — {task.title}</div>
-        <button disabled={busy} onClick={save} className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700 disabled:opacity-50"><Save size={13} /> Save</button>
+        <button disabled={busy} onClick={save} className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700 disabled:opacity-50"><Save size={13} /> Save</button>
       </div>
 
       <div className="grid gap-x-6 md:grid-cols-2">
@@ -203,7 +203,7 @@ export default function IssueFieldsPanel({ task, users, projectId, onSaved }: Pr
             {config.customFields.map((f) => (
               <Row key={f.id} label={f.name + (f.fieldType === 'formula' ? ' (formula)' : '')}>
                 {f.fieldType === 'formula' ? (
-                  <div className="text-sm text-indigo-700 dark:text-indigo-300 font-mono">{String(cfValues[f.id] ?? '—')}</div>
+                  <div className="text-sm text-blue-700 dark:text-blue-300 font-mono">{String(cfValues[f.id] ?? '—')}</div>
                 ) : f.fieldType === 'select' ? (
                   <select className={inputCls} value={cfValues[f.id] ?? ''} onChange={(e) => setCfValues({ ...cfValues, [f.id]: e.target.value })}>
                     <option value="">—</option>
@@ -242,7 +242,7 @@ export default function IssueFieldsPanel({ task, users, projectId, onSaved }: Pr
             <option value="">Select work item…</option>
             {linkCandidates.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
           </select>
-          <button onClick={addLink} className="inline-flex items-center gap-1 rounded border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-sm px-2 py-1.5"><Plus size={13} /> Link</button>
+          <button onClick={addLink} className="inline-flex items-center gap-1 rounded border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 text-sm px-2 py-1.5"><Plus size={13} /> Link</button>
         </div>
         {config.links.map((l) => (
           <div key={l.id} className="flex items-center gap-2 text-sm py-1 border-b border-gray-100 dark:border-gray-700 last:border-0">

@@ -12,7 +12,7 @@ interface Props { projectId: string; tasks?: Task[]; users?: User[]; onRefresh?:
 interface SavedFilter { id: string; name: string; jql: string; isShared: boolean }
 
 const KIND_CLASS: Record<string, string> = {
-  field: 'text-indigo-600 dark:text-indigo-300',
+  field: 'text-blue-600 dark:text-blue-300',
   operator: 'text-rose-600 dark:text-rose-300',
   value: 'text-emerald-600 dark:text-emerald-300',
   keyword: 'text-amber-600 dark:text-amber-300',
@@ -110,7 +110,7 @@ export default function JqlSearchView({ projectId, tasks = [], users = [], onRef
     <div className="space-y-4 max-w-6xl">
       <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
         {(['basic', 'jql'] as const).map((m) => (
-          <button key={m} onClick={() => setMode(m)} className={`px-3 py-2 text-sm border-b-2 capitalize ${mode === m ? 'border-indigo-600 text-indigo-600 dark:text-indigo-300' : 'border-transparent text-gray-500 dark:text-gray-400'}`}>{m === 'jql' ? 'JQL (advanced)' : 'Basic'}</button>
+          <button key={m} onClick={() => setMode(m)} className={`px-3 py-2 text-sm border-b-2 capitalize ${mode === m ? 'border-blue-600 text-blue-600 dark:text-blue-300' : 'border-transparent text-gray-500 dark:text-gray-400'}`}>{m === 'jql' ? 'JQL (advanced)' : 'Basic'}</button>
         ))}
       </div>
 
@@ -162,7 +162,7 @@ export default function JqlSearchView({ projectId, tasks = [], users = [], onRef
             {showSuggestions && suggestions.length > 0 && (
               <div className="absolute z-10 left-3 top-full mt-1 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded shadow-lg">
                 {suggestions.map((s) => (
-                  <button key={s} onMouseDown={(e) => { e.preventDefault(); applySuggestion(s); }} className="block w-full text-left text-sm px-3 py-1.5 text-gray-700 dark:text-gray-200 hover:bg-indigo-50 dark:hover:bg-indigo-900/40">{s}</button>
+                  <button key={s} onMouseDown={(e) => { e.preventDefault(); applySuggestion(s); }} className="block w-full text-left text-sm px-3 py-1.5 text-gray-700 dark:text-gray-200 hover:bg-blue-50 dark:hover:bg-blue-900/40">{s}</button>
                 ))}
               </div>
             )}
@@ -184,7 +184,7 @@ export default function JqlSearchView({ projectId, tasks = [], users = [], onRef
                     run(q);
                   }
                 }}
-                className="inline-flex items-center gap-1 rounded border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 text-sm px-2 py-1.5"
+                className="inline-flex items-center gap-1 rounded border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 text-sm px-2 py-1.5"
               ><Sparkles size={13} /> Translate</button>
             </div>
             <button onClick={exportCsv} className="inline-flex items-center gap-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 text-sm px-2 py-1.5"><Download size={13} /> Export CSV</button>
@@ -221,7 +221,7 @@ export default function JqlSearchView({ projectId, tasks = [], users = [], onRef
           {filters.length === 0 && <div className="text-xs text-gray-500">No saved filters yet.</div>}
           {filters.map((f) => (
             <div key={f.id} className="group flex items-center gap-1 text-sm py-1 border-b border-gray-100 dark:border-gray-700 last:border-0">
-              <button onClick={() => { setJql(f.jql); setMode('jql'); run(f.jql); }} className="flex-1 text-left truncate text-gray-700 dark:text-gray-200 hover:text-indigo-600">{f.name}{f.isShared ? ' ·' : ''}</button>
+              <button onClick={() => { setJql(f.jql); setMode('jql'); run(f.jql); }} className="flex-1 text-left truncate text-gray-700 dark:text-gray-200 hover:text-blue-600">{f.name}{f.isShared ? ' ·' : ''}</button>
               <button onClick={async () => { await jiraRequest('/api/jira/search', { method: 'DELETE', body: { id: f.id } }).catch(() => null); loadFilters(); }} className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 text-xs">✕</button>
             </div>
           ))}

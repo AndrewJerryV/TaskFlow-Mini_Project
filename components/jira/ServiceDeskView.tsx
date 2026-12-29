@@ -60,7 +60,7 @@ export default function ServiceDeskView({ projectId, tasks = [], users = [], onR
     <div className="space-y-4 max-w-6xl">
       <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-gray-200 dark:border-gray-700">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-indigo-600 text-indigo-600 dark:text-indigo-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-blue-600 text-blue-600 dark:text-blue-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
         ))}
       </div>
 
@@ -97,7 +97,7 @@ export default function ServiceDeskView({ projectId, tasks = [], users = [], onR
               <div className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">Request types</div>
               <div className="flex flex-wrap gap-2">
                 {REQUEST_TYPES.map((r) => (
-                  <span key={r} className="text-xs rounded-full bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 px-2.5 py-1">{r.replace('_', ' ')}</span>
+                  <span key={r} className="text-xs rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 px-2.5 py-1">{r.replace('_', ' ')}</span>
                 ))}
               </div>
             </div>
@@ -118,7 +118,7 @@ export default function ServiceDeskView({ projectId, tasks = [], users = [], onR
               <option value={1440}>1 day SLA</option>
               <option value={10080}>1 week SLA</option>
             </select>
-            <button disabled={busy || !newRequest.title.trim()} onClick={createRequest} className="w-full rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700 disabled:opacity-50">Submit request</button>
+            <button disabled={busy || !newRequest.title.trim()} onClick={createRequest} className="w-full rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700 disabled:opacity-50">Submit request</button>
           </div>
         </div>
       )}
@@ -147,7 +147,7 @@ export default function ServiceDeskView({ projectId, tasks = [], users = [], onR
                   } catch (e: any) { showToast?.({ type: 'error', message: e?.message }); }
                   finally { setBusy(false); }
                 }}
-                className="rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700 disabled:opacity-50"
+                className="rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700 disabled:opacity-50"
               ><Plus size={14} /> Capture</button>
             </div>
           </div>

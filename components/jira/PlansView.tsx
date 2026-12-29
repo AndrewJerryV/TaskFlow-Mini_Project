@@ -90,7 +90,7 @@ export default function PlansView({ projectId, tasks = [], users = [], onRefresh
     <div className="space-y-4 max-w-7xl">
       <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-gray-200 dark:border-gray-700">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-indigo-600 text-indigo-600 dark:text-indigo-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-blue-600 text-blue-600 dark:text-blue-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
         ))}
       </div>
 
@@ -107,7 +107,7 @@ export default function PlansView({ projectId, tasks = [], users = [], onRefresh
               return (
                 <div key={g.id} className="mb-2">
                   <div className="flex justify-between text-sm"><span className="truncate">{g.title}</span><b>{p.percent}%</b></div>
-                  <div className="h-2 rounded bg-gray-200 dark:bg-gray-700 mt-1"><div className="h-2 rounded bg-indigo-500" style={{ width: `${p.percent}%` }} /></div>
+                  <div className="h-2 rounded bg-gray-200 dark:bg-gray-700 mt-1"><div className="h-2 rounded bg-blue-500" style={{ width: `${p.percent}%` }} /></div>
                 </div>
               );
             })}
@@ -129,7 +129,7 @@ export default function PlansView({ projectId, tasks = [], users = [], onRefresh
               <div key={t.id} className="flex items-center gap-2 text-sm">
                 <span className="w-56 truncate text-gray-700 dark:text-gray-200">{t.issueType || 'Task'}: {t.title}</span>
                 <div className="relative flex-1 h-5 bg-gray-100 dark:bg-gray-900 rounded">
-                  <div className="absolute h-5 rounded bg-indigo-500/80 text-[10px] text-white px-1.5 leading-5" style={{ left: `${left}%`, width: `${width}%` }}>{t.status}</div>
+                  <div className="absolute h-5 rounded bg-blue-500/80 text-[10px] text-white px-1.5 leading-5" style={{ left: `${left}%`, width: `${width}%` }}>{t.status}</div>
                 </div>
                 <input
                   type="date"
@@ -161,7 +161,7 @@ export default function PlansView({ projectId, tasks = [], users = [], onRefresh
                     const items = tasks.filter((t) => t.assigneeId === u.id).slice(w * 3, w * 3 + 3);
                     return (
                       <td key={w} className="p-2 align-top">
-                        {items.map((t) => <div key={t.id} className="text-xs rounded bg-indigo-100 dark:bg-indigo-900/40 text-indigo-800 dark:text-indigo-200 px-1.5 py-0.5 mb-1 truncate max-w-[160px]" title={t.title}>{t.title}</div>)}
+                        {items.map((t) => <div key={t.id} className="text-xs rounded bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200 px-1.5 py-0.5 mb-1 truncate max-w-[160px]" title={t.title}>{t.title}</div>)}
                         {!items.length && <span className="text-xs text-gray-400">—</span>}
                       </td>
                     );
@@ -257,7 +257,7 @@ export default function PlansView({ projectId, tasks = [], users = [], onRefresh
                     showToast?.({ type: 'success', message: 'Scenario committed to live plan' });
                     onRefresh?.();
                   }}
-                  className="text-sm px-3 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-700"
+                  className="text-sm px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700"
                 >Review & commit changes</button>
               </div>
             </div>
@@ -277,7 +277,7 @@ export default function PlansView({ projectId, tasks = [], users = [], onRefresh
               <input type="date" value={newRelease.releaseDate} onChange={(e) => setNewRelease({ ...newRelease, releaseDate: e.target.value })} className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 px-2 py-1.5 text-sm" />
             </div>
             <label className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300"><input type="checkbox" checked={newRelease.crossSpace} onChange={(e) => setNewRelease({ ...newRelease, crossSpace: e.target.checked })} /> Cross-space</label>
-            <button disabled={!newRelease.name.trim()} onClick={() => call({ entity: 'release', name: newRelease.name, releaseDate: newRelease.releaseDate || null, isCrossSpace: newRelease.crossSpace, status: 'unreleased' }, 'Release created')} className="rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700 disabled:opacity-50">Create</button>
+            <button disabled={!newRelease.name.trim()} onClick={() => call({ entity: 'release', name: newRelease.name, releaseDate: newRelease.releaseDate || null, isCrossSpace: newRelease.crossSpace, status: 'unreleased' }, 'Release created')} className="rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700 disabled:opacity-50">Create</button>
           </div>
           {releases.length === 0 && <div className="text-sm text-gray-500">No releases yet.</div>}
           {releases.map((r) => {
@@ -317,7 +317,7 @@ export default function PlansView({ projectId, tasks = [], users = [], onRefresh
               <label className="block text-xs text-gray-600 dark:text-gray-300 mb-1">Target date</label>
               <input type="date" value={newGoal.targetDate} onChange={(e) => setNewGoal({ ...newGoal, targetDate: e.target.value })} className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 px-2 py-1.5 text-sm" />
             </div>
-            <button disabled={!newGoal.title.trim()} onClick={() => call({ entity: 'goal', title: newGoal.title, targetDate: newGoal.targetDate || null, status: 'active' }, 'Goal created')} className="rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700 disabled:opacity-50">Add goal</button>
+            <button disabled={!newGoal.title.trim()} onClick={() => call({ entity: 'goal', title: newGoal.title, targetDate: newGoal.targetDate || null, status: 'active' }, 'Goal created')} className="rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700 disabled:opacity-50">Add goal</button>
           </div>
           {goals.length === 0 && <div className="text-sm text-gray-500">No goals yet.</div>}
           {goals.map((g) => {

@@ -6,17 +6,10 @@ import type { BoardConfig, BoardColumn, BoardSwimlane } from '@/types/jira';
 import { jiraRequest, rowsToCamel } from '@/lib/jira-client';
 import { DEFAULT_COLUMNS } from '@/lib/jira-core';
 import { useToast } from '@/components/ui/Toast';
-import { Columns3, Plus, Settings2, Trash2, Zap, User as UserIcon, Bug, BookOpen, CheckSquare, GitBranch, AlertTriangle } from 'lucide-react';
+import { Columns3, Plus, Settings2, Trash2, AlertTriangle } from 'lucide-react';
+import { TypeIcon, KeyBadge, CountBadge, DueChip, PriorityChip, Avatar } from './ui';
 
 interface Props { projectId: string; tasks?: Task[]; users?: User[]; onRefresh?: () => void }
-
-const TYPE_META: Record<string, { icon: React.ReactNode; color: string }> = {
-  Epic: { icon: <Zap size={13} />, color: '#7c3aed' },
-  Story: { icon: <BookOpen size={13} />, color: '#22c55e' },
-  Task: { icon: <CheckSquare size={13} />, color: '#3b82f6' },
-  Bug: { icon: <Bug size={13} />, color: '#ef4444' },
-  Subtask: { icon: <GitBranch size={13} />, color: '#64748b' },
-};
 
 export default function SprintBoardView({ projectId, tasks = [], users = [], onRefresh }: Props) {
   const { showToast } = useToast();
@@ -118,7 +111,7 @@ export default function SprintBoardView({ projectId, tasks = [], users = [], onR
         <button onClick={createBoard} className="inline-flex items-center gap-1 text-sm px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800">
           <Plus size={14} /> New board
         </button>
-        <button onClick={() => setConfigOpen((v) => !v)} className="inline-flex items-center gap-1 text-sm px-3 py-2 rounded-md border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-900/30">
+        <button onClick={() => setConfigOpen((v) => !v)} className="inline-flex items-center gap-1 text-sm px-3 py-2 rounded-md border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30">
           <Settings2 size={14} /> Configure board
         </button>
       </div>
@@ -230,7 +223,7 @@ export default function SprintBoardView({ projectId, tasks = [], users = [], onR
         {swimlaneGroups.map((group) => (
           <div key={group.key} className="space-y-2">
             <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{group.label} ({group.tasks.length})</div>
-            <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${Math.max(columns.length, 1)}, minmax(220px, 1fr))` }}>
+            <div className="grid gap-3 overflow-x-auto pb-2" style={{ gridTemplateColumns: `repeat(${Math.max(columns.length, 1)}, minmax(240px, 1fr))` }}>
               {columns.map((col) => {
                 const colTasks = group.tasks.filter((t) => statusOfColumn(col).includes(t.status));
                 const overLimit = !!col.wipLimit && colTasks.length > col.wipLimit;
@@ -239,46 +232,47 @@ export default function SprintBoardView({ projectId, tasks = [], users = [], onR
                     key={col.id}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => { if (dragId) moveTask(dragId, col.statuses); setDragId(null); }}
-                    className={`rounded-lg border p-2 min-h-[160px] ${overLimit ? 'border-red-400 dark:border-red-600 bg-red-50/40 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800'}`}
+                    className={`flex min-h-[240px] flex-col rounded-lg border transition-colors ${overLimit ? 'border-red-300 dark:border-red-700 bg-red-50/60 dark:bg-red-900/10' : 'border-gray-200 dark:border-gray-700 bg-gray-100/70 dark:bg-gray-900/50'}`}
                   >
-                    <div className="flex items-center justify-between mb-2 px-1">
-                      <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{col.name}</span>
-                      <span className={`text-xs px-1.5 py-0.5 rounded ${overLimit ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>
-                        {colTasks.length}{col.wipLimit ? `/${col.wipLimit}` : ''}
+                    <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-2.5">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">{col.name}</span>
+                      <span className="flex items-center gap-1.5">
+                        {overLimit && <AlertTriangle size={12} className="text-red-500" />}
+                        <CountBadge value={colTasks.length} tone={overLimit ? 'red' : 'gray'} />
                       </span>
                     </div>
-                    {overLimit && (
-                      <div className="flex items-center gap-1 text-[11px] text-red-600 dark:text-red-400 px-1 mb-1">
-                        <AlertTriangle size={12} /> WIP limit exceeded
-                      </div>
-                    )}
-                    <div className="space-y-2">
+                    <div className="flex-1 space-y-2 px-2 pb-2">
                       {colTasks.map((task) => {
-                        const meta = TYPE_META[task.issueType || 'Task'] || TYPE_META.Task;
+                        const assignee = users.find((u) => u.id === task.assigneeId);
                         return (
-                          <div
+                          <article
                             key={task.id}
                             draggable
                             onDragStart={() => setDragId(task.id)}
                             onDragEnd={() => setDragId(null)}
-                            className="rounded-md border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 p-2 cursor-grab active:cursor-grabbing hover:shadow-sm"
+                            className="group cursor-grab rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 shadow-sm transition-all hover:shadow-md hover:border-blue-300 dark:hover:border-blue-700 active:cursor-grabbing"
                           >
-                            <div className="flex items-center gap-1.5 mb-1">
-                              <span style={{ color: meta.color }}>{meta.icon}</span>
-                              <span className="text-xs text-gray-500 dark:text-gray-400">{task.issueType || 'Task'}</span>
-                              {task.storyPoints != null && <span className="ml-auto text-[11px] rounded-full bg-gray-200 dark:bg-gray-700 px-1.5">{task.storyPoints}</span>}
+                            <div className="mb-1.5 flex items-center gap-2">
+                              <TypeIcon type={task.issueType} />
+                              <KeyBadge id={task.id} />
+                              <span className="ml-auto"><PriorityChip priority={task.priority} /></span>
                             </div>
-                            <div className="text-sm font-medium text-gray-800 dark:text-gray-100 leading-snug">{task.title}</div>
-                            <div className="flex items-center gap-2 mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-                              <span className={`rounded px-1.5 py-0.5 ${task.priority === 'Critical' || task.priority === 'High' ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300' : 'bg-gray-100 dark:bg-gray-700'}`}>{task.priority}</span>
-                              {task.dueDate && <span>due {new Date(task.dueDate).toLocaleDateString()}</span>}
-                              {task.assigneeId && (
-                                <span className="inline-flex items-center gap-1"><UserIcon size={11} />{users.find((u) => u.id === task.assigneeId)?.name?.split(' ')[0] || 'Assigned'}</span>
+                            <div className="text-sm font-medium leading-snug text-gray-800 dark:text-gray-100">{task.title}</div>
+                            <div className="mt-2.5 flex items-center gap-2">
+                              {task.storyPoints != null && (
+                                <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700 px-1.5 text-[10px] font-semibold text-gray-600 dark:text-gray-300" title="Story points">{task.storyPoints}</span>
                               )}
+                              <DueChip dueDate={task.dueDate} done={task.status === 'Done'} />
+                              <span className="ml-auto">{assignee ? <Avatar name={assignee.name} /> : null}</span>
                             </div>
-                          </div>
+                          </article>
                         );
                       })}
+                      {colTasks.length === 0 && (
+                        <div className="rounded-md border border-dashed border-gray-300 dark:border-gray-600 px-2 py-8 text-center text-xs text-gray-400 dark:text-gray-500">
+                          No issues
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

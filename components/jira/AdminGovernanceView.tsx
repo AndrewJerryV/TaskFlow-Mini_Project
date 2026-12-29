@@ -71,7 +71,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
     <div className="space-y-4 max-w-6xl">
       <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-gray-200 dark:border-gray-700">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-indigo-600 text-indigo-600 dark:text-indigo-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-blue-600 text-blue-600 dark:text-blue-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
         ))}
       </div>
 
@@ -79,7 +79,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
             <div className="text-sm font-semibold text-gray-700 dark:text-gray-200">Permissions × roles matrix</div>
-            <button disabled={busy} onClick={saveSchemes} className="rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700 disabled:opacity-50">Save schemes</button>
+            <button disabled={busy} onClick={saveSchemes} className="rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700 disabled:opacity-50">Save schemes</button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -97,7 +97,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
                       <td key={role} className="p-2">
                         <input
                           type="checkbox"
-                          className="accent-indigo-600"
+                          className="accent-blue-600"
                           checked={schemes[0]?.rules?.some((r) => r.permission === permission && r.holder === role) ?? false}
                           onChange={() => toggleRule(0, permission, role)}
                         />
@@ -122,7 +122,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
               <button onClick={async () => { await jiraRequest('/api/jira/admin', { method: 'DELETE', body: { entity: 'securityLevel', id: l.id } }).catch(() => null); load(); }} className="text-gray-400 hover:text-red-500"><Trash2 size={13} /></button>
             </div>
           ))}
-          <button onClick={() => setTab('Permission schemes')} className="text-xs text-indigo-600 dark:text-indigo-300">Manage security levels in Fields & Types tab</button>
+          <button onClick={() => setTab('Permission schemes')} className="text-xs text-blue-600 dark:text-blue-300">Manage security levels in Fields & Types tab</button>
         </div>
       )}
 
@@ -139,7 +139,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
                   setGuestEmail('');
                 } catch (e: any) { showToast?.({ type: 'error', message: e?.message }); }
               }}
-              className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700"
+              className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700"
             ><UserPlus size={14} /> Invite</button>
           </div>
           <p className="text-xs text-gray-500">Guests are free collaborators limited to one project. Full account provisioning happens through your identity provider when SSO is configured.</p>
@@ -156,7 +156,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
             <input placeholder="SCIM bearer token" type="password" className="w-full rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 text-sm px-3 py-2" />
             <button
               onClick={async () => { await jiraRequest('/api/jira/admin', { method: 'POST', body: { entity: 'securitySettings', sso: { provider: 'SAML 2.0', status: 'configured' }, scim: { status: 'configured' } } }).catch(() => null); showToast?.({ type: 'success', message: 'Identity settings saved' }); }}
-              className="rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700"
+              className="rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700"
             >Save identity settings</button>
           </div>
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 space-y-2">
@@ -215,7 +215,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
                   load();
                 } catch (e: any) { showToast?.({ type: 'error', message: e?.message }); }
               }}
-              className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700"
+              className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700"
             ><Plus size={14} /> Add webhook</button>
           </div>
           <p className="text-xs text-gray-500">Deliveries are signed with <code>X-TaskFlow-Signature: sha256=…</code>. Inbound automation events can be posted to <code>/api/webhooks/jira</code>.</p>
@@ -236,7 +236,7 @@ export default function AdminGovernanceView({ projectId }: Props) {
                   load();
                 } catch (e: any) { showToast?.({ type: 'error', message: e?.message }); }
               }}
-              className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700"
+              className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700"
             ><Key size={14} /> Issue new token</button>
             {mcpToken && (
               <button onClick={() => { navigator.clipboard?.writeText(mcpToken); showToast?.({ type: 'info', message: 'Token copied' }); }} className="inline-flex items-center gap-1 rounded border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 text-sm px-3 py-2"><Copy size={14} /> Copy</button>

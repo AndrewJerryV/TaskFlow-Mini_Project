@@ -151,7 +151,7 @@ export default function DashboardsView({ projectId, tasks = [], users = [], onRe
         <div className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2 flex items-center gap-2"><Sparkles size={15} /> Space Insights — describe a chart in plain language</div>
         <div className="flex flex-wrap gap-2">
           <input value={nlText} onChange={(e) => setNlText(e.target.value)} placeholder="e.g. show burndown for this sprint, or created vs resolved where status != Done" className="flex-1 min-w-[260px] rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 text-sm px-3 py-2" />
-          <button onClick={createFromNl} className="rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700">Create chart</button>
+          <button onClick={createFromNl} className="rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700">Create chart</button>
         </div>
       </div>
 
@@ -187,7 +187,7 @@ export default function DashboardsView({ projectId, tasks = [], users = [], onRe
             <div key={group.group}>
               <div className="text-xs font-semibold uppercase text-gray-500 dark:text-gray-400 mb-1">{group.group}</div>
               {group.types.map((t) => (
-                <button key={t} onClick={async () => { const r = await reportFor(t); showToast?.({ type: 'info', message: r.aiSummary || r.name }); }} className="block w-full text-left text-sm py-1 text-gray-700 dark:text-gray-200 hover:text-indigo-600">
+                <button key={t} onClick={async () => { const r = await reportFor(t); showToast?.({ type: 'info', message: r.aiSummary || r.name }); }} className="block w-full text-left text-sm py-1 text-gray-700 dark:text-gray-200 hover:text-blue-600">
                   {GADGET_CATALOG.find((g) => g.type === t)?.label || t}
                 </button>
               ))}

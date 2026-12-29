@@ -47,7 +47,7 @@ export default function AgentsView({ projectId, tasks = [], users = [], onRefres
     <div className="space-y-4 max-w-6xl">
       <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-gray-200 dark:border-gray-700">
         {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-indigo-600 text-indigo-600 dark:text-indigo-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
+          <button key={t} onClick={() => setTab(t)} className={`px-3 py-2 text-sm whitespace-nowrap border-b-2 ${tab === t ? 'border-blue-600 text-blue-600 dark:text-blue-300' : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'}`}>{t}</button>
         ))}
       </div>
 
@@ -75,7 +75,7 @@ export default function AgentsView({ projectId, tasks = [], users = [], onRefres
                 } catch (e: any) { showToast?.({ type: 'error', message: e?.message }); }
                 finally { setBusy(false); }
               }}
-              className="mt-2 inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700 disabled:opacity-50"
+              className="mt-2 inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700 disabled:opacity-50"
             ><Plus size={14} /> Register agent</button>
           </div>
 
@@ -85,7 +85,7 @@ export default function AgentsView({ projectId, tasks = [], users = [], onRefres
               {agents.length === 0 && <div className="text-sm text-gray-500 p-2">No agents registered yet.</div>}
               {agents.map((a) => (
                 <div key={a.id} className="flex flex-wrap items-center gap-2 text-sm rounded px-2 py-1.5 hover:bg-gray-50 dark:hover:bg-gray-700/50">
-                  <Bot size={14} className="text-indigo-500" />
+                  <Bot size={14} className="text-blue-500" />
                   <span className="font-medium text-gray-800 dark:text-gray-100">{a.name}</span>
                   <span className="text-xs rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-1.5">{a.provider}</span>
                   <span className="text-xs text-gray-500 truncate flex-1">{(a.skills || []).join(', ') || 'no skills'}</span>
@@ -122,7 +122,7 @@ export default function AgentsView({ projectId, tasks = [], users = [], onRefres
             return (
               <div key={s.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <Bot size={14} className="text-indigo-500" />
+                  <Bot size={14} className="text-blue-500" />
                   <span className="font-medium text-gray-800 dark:text-gray-100">{agent?.name || 'Agent'}</span>
                   <span className="text-gray-500">on</span>
                   <span className="text-gray-700 dark:text-gray-200 truncate flex-1">{task?.title || s.taskId?.slice(0, 8)}</span>
@@ -166,7 +166,7 @@ export default function AgentsView({ projectId, tasks = [], users = [], onRefres
                   setPlan(data.plan || []);
                 } catch (e: any) { showToast?.({ type: 'error', message: e?.message }); }
               }}
-              className="inline-flex items-center gap-1 rounded bg-indigo-600 text-white text-sm px-3 py-2 hover:bg-indigo-700"
+              className="inline-flex items-center gap-1 rounded bg-blue-600 text-white text-sm px-3 py-2 hover:bg-blue-700"
             ><Play size={14} /> Generate plan</button>
           </div>
           {plan.length > 0 && (
@@ -186,7 +186,7 @@ export default function AgentsView({ projectId, tasks = [], users = [], onRefres
         <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div className="text-sm font-semibold text-gray-700 dark:text-gray-200">Work readiness checker</div>
-            <button onClick={runReadiness} className="rounded bg-indigo-600 text-white text-sm px-3 py-1.5 hover:bg-indigo-700">Check now</button>
+            <button onClick={runReadiness} className="rounded bg-blue-600 text-white text-sm px-3 py-1.5 hover:bg-blue-700">Check now</button>
           </div>
           {readiness && (
             <div className="text-sm text-gray-600 dark:text-gray-300">{readiness.ready}/{readiness.total} work items are ready for agents.</div>
